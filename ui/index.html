@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spy-UI • Stable Xray Panel</title>
+<style>
+  :root {
+    --bg: #0A0E17; --surface: #121826; --card: #182234; --border: #26334D;
+    --cyan: #00E5FF; --emerald: #00E676; --amber: #FFB300; --red: #FF5252;
+    --text: #F1F5F9; --muted: #94A3B8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .brand { font-size: 20px; font-weight: 800; color: var(--cyan); letter-spacing: 2px; }
+  .container { max-width: 1100px; margin: 22px auto; padding: 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .card h3 { color: var(--cyan); font-size: 13px; margin-bottom: 10px; }
+  .stat-val { font-size: 24px; font-weight: 800; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0,229,255,0.15); color: var(--cyan); }
+  .badge.ok { background: rgba(0,230,118,0.15); color: var(--emerald); }
+  .badge.err { background: rgba(255,82,82,0.15); color: var(--red); }
+  .btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn-primary { background: var(--cyan); color: var(--bg); border-color: var(--cyan); }
+  .btn-danger { color: var(--red); border-color: rgba(255,82,82,0.4); }
+  input, select { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 11px; border-radius: 9px; margin-bottom: 10px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .logs { background: var(--bg); border-radius: 10px; padding: 10px; font-family: monospace; font-size: 11px; max-height: 200px; overflow-y: auto; direction: ltr; text-align: left; color: var(--muted); }
+  .login-box { max-width: 360px; margin: 90px auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-box">
+  <div class="brand" style="text-align:center;margin-bottom:6px">SPY-UI PANEL</div>
+  <p style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:18px">Ultra-Stable Xray v26 Admin Panel</p>
+  <input id="loginUser" placeholder="Username (admin)" value="admin">
+  <input id="loginPass" type="password" placeholder="Password (admin)" value="admin">
+  <button class="btn btn-primary" style="width:100%" onclick="doLogin()">تسجيل الدخول / Login</button>
+  <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px"></div>
+</div>
+
+<div id="appView" class="hidden">
+  <div class="topbar">
+    <div class="brand">SPY-UI <span style="font-size:11px;color:var(--muted)">Xray v26</span></div>
+    <div class="row">
+      <button class="btn" onclick="restartXray()">إعادة تشغيل Xray</button>
+      <button class="btn" onclick="toggleLang()">EN / عربي</button>
+      <button class="btn btn-danger" onclick="doLogout()">خروج</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="grid">
+      <div class="card">
+        <h3>حالة النواة (Xray Core)</h3>
+        <div id="xrayState" class="stat-val">--</div>
+        <div id="xrayMeta" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <h3>المداخل والمشتركين</h3>
+        <div id="countsVal" class="stat-val">0 / 0</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">Inbounds / Clients</div>
+      </div>
+      <div class="card">
+        <h3>النظام والذاكرة</h3>
+        <div id="memVal" class="stat-val">-- MB</div>
+        <div id="osMeta" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0">إضافة مدخل جديد (Add Inbound)</h3>
+        <button class="btn" onclick="genReality()">توليد مفاتيح Reality تلقائياً</button>
+      </div>
+      <div class="grid" style="margin-bottom:0">
+        <input id="inRemark" placeholder="الاسم (مثلاً: Spy-Reality)">
+        <input id="inPort" type="number" placeholder="المنفذ (443)" value="443">
+        <select id="inProto">
+          <option value="vless">VLESS (Recommended)</option>
+          <option value="vmess">VMess</option>
+          <option value="trojan">Trojan</option>
+          <option value="shadowsocks">Shadowsocks</option>
+        </select>
+        <select id="inSec">
+          <option value="reality">Reality (Stealth)</option>
+          <option value="none">None</option>
+          <option value="tls">TLS</option>
+        </select>
+      </div>
+      <div class="grid" style="margin-bottom:0">
+        <input id="inDest" placeholder="Reality Target (www.google.com:443)" value="www.google.com:443">
+        <input id="inPubKey" placeholder="Public Key (تلقائي)">
+        <input id="inPrivKey" placeholder="Private Key (تلقائي)">
+        <input id="inShortId" placeholder="Short ID">
+      </div>
+      <button class="btn btn-primary" onclick="createInbound()">إنشاء وتشغيل المدخل</button>
+    </div>
+
+    <div class="card">
+      <h3>المداخل النشطة (Inbounds & Clients)</h3>
+      <table>
+        <thead>
+          <tr><th>الاسم</th><th>البروتوكول</th><th>المنفذ</th><th>الحماية</th><th>المشتركين</th><th>إجراءات</th></tr>
+        </thead>
+        <tbody id="inboundsTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>إعدادات السيرفر واللوحة</h3>
+      <div class="grid" style="margin-bottom:0">
+        <input id="setHost" placeholder="IP أو الدومين العام للسيرفر (مثلاً 1.2.3.4)">
+        <input id="setUser" placeholder="اسم المستخدم الجديد">
+        <input id="setPass" type="password" placeholder="كلمة المرور الجديدة">
+      </div>
+      <button class="btn btn-primary" onclick="saveSettings()">حفظ الإعدادات</button>
+    </div>
+
+    <div class="card">
+      <h3>سجل المراقب التلقائي (Watchdog & Xray Logs)</h3>
+      <div class="logs" id="logsBox"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let stateData = null;
+
+async function doLogin() {
+  const res = await fetch('/api/login', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ username: loginUser.value, password: loginPass.value })
+  });
+  if (!res.ok) { loginErr.textContent = 'بيانات الدخول غير صحيحة'; return; }
+  loginView.classList.add('hidden');
+  appView.classList.remove('hidden');
+  loadStatus();
+}
+
+async function doLogout() {
+  await fetch('/api/logout', { method: 'POST' });
+  location.reload();
+}
+
+async function loadStatus() {
+  const res = await fetch('/api/status');
+  if (res.status === 401) {
+    loginView.classList.remove('hidden');
+    appView.classList.add('hidden');
+    return;
+  }
+  loginView.classList.add('hidden');
+  appView.classList.remove('hidden');
+  stateData = await res.json();
+  render();
+}
+
+function render() {
+  const { xray, inbounds, settings, totalClients, memMB, os } = stateData;
+  const lang = settings.language || 'ar';
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+
+  xrayState.innerHTML = xray.running ? '<span class="badge ok">RUNNING</span>' : '<span class="badge err">STOPPED</span>';
+  xrayMeta.textContent = `Watchdog Restarts: ${xray.restarts} ${xray.lastError ? '• ' + xray.lastError : ''}`;
+  countsVal.textContent = `${(inbounds||[]).length} / ${totalClients}`;
+  memVal.textContent = `${memMB} MB`;
+  osMeta.textContent = os;
+  if (!setHost.value && settings.serverHost) setHost.value = settings.serverHost;
+
+  const host = settings.serverHost || location.hostname;
+  inboundsTable.innerHTML = (inbounds||[]).map(inb => {
+    const clientsHtml = (inb.clients||[]).map(c => {
+      const subUrl = `${location.origin}/sub/${c.subId}`;
+      return `<div style="margin-bottom:4px">
+        <span>${esc(c.email)}</span>
+        <button class="btn" style="padding:2px 7px;font-size:10px" onclick="copyText('${subUrl}')">نسخ الاشتراك</button>
+      </div>`;
+    }).join('');
+    return `<tr>
+      <td><strong>${esc(inb.remark || inb.tag)}</strong></td>
+      <td><span class="badge">${esc(inb.protocol.toUpperCase())}</span></td>
+      <td>${inb.port}</td>
+      <td>${esc(inb.security)}</td>
+      <td>${clientsHtml}</td>
+      <td class="row">
+        <button class="btn" onclick="addClient('${inb.id}')">+ عميل</button>
+        <button class="btn" onclick="toggleInb('${inb.id}')">${inb.enable ? 'إيقاف' : 'تفعيل'}</button>
+        <button class="btn btn-danger" onclick="delInb('${inb.id}')">حذف</button>
+      </td>
+    </tr>`;
+  }).join('');
+
+  logsBox.innerHTML = (xray.logs||[]).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
+}
+
+async function genReality() {
+  const res = await fetch('/api/gen-reality');
+  const d = await res.json();
+  inPubKey.value = d.publicKey;
+  inPrivKey.value = d.privateKey;
+  inShortId.value = d.shortId;
+}
+
+async function createInbound() {
+  if (inSec.value === 'reality' && !inPrivKey.value) await genReality();
+  const sni = (inDest.value || 'www.google.com:443').split(':')[0];
+  const payload = {
+    remark: inRemark.value || 'Spy-Node',
+    port: parseInt(inPort.value || '443', 10),
+    protocol: inProto.value,
+    network: 'tcp',
+    security: inSec.value,
+    reality: {
+      dest: inDest.value || 'www.google.com:443',
+      serverNames: [sni],
+      privateKey: inPrivKey.value,
+      publicKey: inPubKey.value,
+      shortIds: [inShortId.value]
+    }
+  };
+  const res = await fetch('/api/inbounds', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  if (!res.ok) alert(await res.text());
+  loadStatus();
+}
+
+async function addClient(inboundId) {
+  const email = prompt('اسم المشترك (Client Name):', 'user_' + Math.floor(Math.random()*1000));
+  if (!email) return;
+  await fetch('/api/clients/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ inboundId, email, totalGB: 0, days: 30 }) });
+  loadStatus();
+}
+
+async function toggleInb(id) {
+  await fetch('/api/inbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' });
+  loadStatus();
+}
+
+async function delInb(id) {
+  await fetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' });
+  loadStatus();
+}
+
+async function restartXray() {
+  await fetch('/api/xray/restart', { method: 'POST' });
+  loadStatus();
+}
+
+async function saveSettings() {
+  await fetch('/api/settings', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ serverHost: setHost.value, username: setUser.value, newPassword: setPass.value })
+  });
+  alert('تم حفظ الإعدادات');
+  loadStatus();
+}
+
+async function toggleLang() {
+  const next = (stateData.settings.language === 'ar') ? 'en' : 'ar';
+  await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ language: next }) });
+  loadStatus();
+}
+
+function copyText(txt) {
+  navigator.clipboard?.writeText(txt);
+  alert('تم النسخ: ' + txt);
+}
+
+function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+loadStatus();
+setInterval(() => { if (!appView.classList.contains('hidden')) loadStatus(); }, 3000);
+</script>
+</body>
+</html>

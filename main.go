@@ -1,0 +1,341 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed ui/index.html
+var dashboardHTML []byte
+
+func signSession(secret, username string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(username))
+	return username + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func verifySession(secret, token string) bool {
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	expected := signSession(secret, parts[0])
+	return hmac.Equal([]byte(token), []byte(expected))
+}
+
+func main() {
+	defaultDir := "/etc/spy-ui"
+	if runtime.GOOS == "windows" {
+		if cfg, err := os.UserConfigDir(); err == nil {
+			defaultDir = filepath.Join(cfg, "SpyUI")
+		}
+	} else if os.Geteuid() != 0 {
+		if home, err := os.UserHomeDir(); err == nil {
+			defaultDir = filepath.Join(home, ".spy-ui")
+		}
+	}
+
+	dataDir := flag.String("data", defaultDir, "Data directory for Spy-UI")
+	portOverride := flag.Int("port", 0, "Override panel listen port")
+	flag.Parse()
+
+	store, err := NewAtomicStore(*dataDir)
+	if err != nil {
+		log.Fatalf("Store init failed: %v", err)
+	}
+	mgr := NewXrayManager(store, *dataDir)
+
+	if len(store.Snapshot().Inbounds) > 0 {
+		go func() { _ = mgr.StartOrRestart() }()
+	}
+
+	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			cookie, err := r.Cookie("spyui_session")
+			if err != nil || !verifySession(store.Snapshot().Settings.SessionSecret, cookie.Value) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			next(w, r)
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(dashboardHTML)
+	})
+
+	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s := store.Snapshot().Settings
+		if body.Username != s.Username || hashPassword(body.Password) != s.PasswordHash {
+			http.Error(w, "Invalid username or password", http.StatusUnauthorized)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     "spyui_session",
+			Value:    signSession(s.SessionSecret, s.Username),
+			Path:     "/",
+			HttpOnly: true,
+			MaxAge:   86400 * 7,
+		})
+		writeJSON(w, map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/logout", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "spyui_session", Value: "", Path: "/", MaxAge: -1})
+		writeJSON(w, map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/status", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		db := store.Snapshot()
+		totalClients := 0
+		for _, inb := range db.Inbounds {
+			totalClients += len(inb.Clients)
+		}
+		writeJSON(w, map[string]any{
+			"xray":         mgr.Status(),
+			"inbounds":     db.Inbounds,
+			"settings":     map[string]any{"listenPort": db.Settings.ListenPort, "username": db.Settings.Username, "serverHost": db.Settings.ServerHost, "language": db.Settings.Language},
+			"totalClients": totalClients,
+			"memMB":        fmt.Sprintf("%.1f", float64(mem.Alloc)/1024.0/1024.0),
+			"os":           runtime.GOOS + "/" + runtime.GOARCH,
+		})
+	}))
+
+	mux.HandleFunc("/api/gen-reality", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		priv, pub, err := GenerateRealityKeyPair()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{
+			"privateKey": priv,
+			"publicKey":  pub,
+			"shortId":    GenerateShortID(),
+			"uuid":       GenerateUUID(),
+		})
+	}))
+
+	mux.HandleFunc("/api/inbounds", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			var inb InboundConfig
+			if err := json.NewDecoder(r.Body).Decode(&inb); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			inb.ID = randomHex(8)
+			inb.CreatedAt = nowMs()
+			inb.Enabled = true
+			if inb.Tag == "" {
+				inb.Tag = fmt.Sprintf("%s-%d", inb.Protocol, inb.Port)
+			}
+			if len(inb.Clients) == 0 {
+				inb.Clients = []ClientConfig{{
+					ID:      GenerateUUID(),
+					Email:   "user1",
+					Flow:    func() string { if strings.EqualFold(inb.Protocol, "vless") && strings.EqualFold(inb.Security, "reality") { return "xtls-rprx-vision" }; return "" }(),
+					Enabled: true,
+					SubID:   randomHex(6),
+				}}
+			}
+			if err := store.Update(func(db *PanelDatabase) error {
+				db.Inbounds = append(db.Inbounds, inb)
+				return nil
+			}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if err := mgr.StartOrRestart(); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, inb)
+
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			_ = store.Update(func(db *PanelDatabase) error {
+				var kept []InboundConfig
+				for _, x := range db.Inbounds {
+					if x.ID != id {
+						kept = append(kept, x)
+					}
+				}
+				db.Inbounds = kept
+				return nil
+			})
+			_ = mgr.StartOrRestart()
+			writeJSON(w, map[string]any{"ok": true})
+		}
+	}))
+
+	mux.HandleFunc("/api/inbounds/toggle", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Inbounds {
+				if db.Inbounds[i].ID == id {
+					db.Inbounds[i].Enabled = !db.Inbounds[i].Enabled
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/clients/add", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			InboundID string `json:"inboundId"`
+			Email     string `json:"email"`
+			TotalGB   int64  `json:"totalGB"`
+			Days      int64  `json:"days"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var expiry int64
+		if body.Days > 0 {
+			expiry = time.Now().Add(time.Duration(body.Days) * 24 * time.Hour).UnixMilli()
+		}
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Inbounds {
+				if db.Inbounds[i].ID == body.InboundID {
+					flow := ""
+					if strings.EqualFold(db.Inbounds[i].Protocol, "vless") && strings.EqualFold(db.Inbounds[i].Security, "reality") {
+						flow = "xtls-rprx-vision"
+					}
+					db.Inbounds[i].Clients = append(db.Inbounds[i].Clients, ClientConfig{
+						ID:       GenerateUUID(),
+						Email:    body.Email,
+						Flow:     flow,
+						TotalGB:  body.TotalGB,
+						ExpiryMs: expiry,
+						Enabled:  true,
+						SubID:    randomHex(6),
+					})
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/xray/restart", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if err := mgr.StartOrRestart(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/settings", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ServerHost  string `json:"serverHost"`
+			Username    string `json:"username"`
+			NewPassword string `json:"newPassword"`
+			Language    string `json:"language"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = store.Update(func(db *PanelDatabase) error {
+			if body.ServerHost != "" {
+				db.Settings.ServerHost = strings.TrimSpace(body.ServerHost)
+			}
+			if body.Username != "" {
+				db.Settings.Username = strings.TrimSpace(body.Username)
+			}
+			if body.NewPassword != "" {
+				db.Settings.PasswordHash = hashPassword(body.NewPassword)
+			}
+			if body.Language != "" {
+				db.Settings.Language = body.Language
+			}
+			return nil
+		})
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	// Subscription endpoint compatible with Spy VPN & Happ
+	mux.HandleFunc("/sub/", func(w http.ResponseWriter, r *http.Request) {
+		subID := strings.TrimPrefix(r.URL.Path, "/sub/")
+		db := store.Snapshot()
+		host := db.Settings.ServerHost
+		if host == "" {
+			host = strings.Split(r.Host, ":")[0]
+		}
+		var links []string
+		var up, down, total, expSec int64
+		for _, inb := range db.Inbounds {
+			if !inb.Enabled {
+				continue
+			}
+			for _, c := range inb.Clients {
+				if c.Enabled && (c.SubID == subID || subID == "all") {
+					if uri := BuildClientShareURI(inb, c, host); uri != "" {
+						links = append(links, uri)
+						up += c.UpBytes
+						down += c.DownBytes
+						if c.TotalGB > 0 {
+							total += c.TotalGB * 1024 * 1024 * 1024
+						}
+						if c.ExpiryMs > 0 {
+							expSec = c.ExpiryMs / 1000
+						}
+					}
+				}
+			}
+		}
+		if len(links) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Profile-Title", "Spy-UI")
+		w.Header().Set("Subscription-Userinfo", fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d", up, down, total, expSec))
+		encoded := base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))
+		_, _ = w.Write([]byte(encoded))
+	})
+
+	listenPort := store.Snapshot().Settings.ListenPort
+	if *portOverride > 0 {
+		listenPort = *portOverride
+	}
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		mgr.Stop()
+		os.Exit(0)
+	}()
+
+	addr := fmt.Sprintf(":%d", listenPort)
+	log.Printf("Spy-UI Panel listening on http://0.0.0.0%s (data: %s)", addr, *dataDir)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(v)
+}

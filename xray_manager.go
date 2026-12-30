@@ -1,0 +1,540 @@
+package main
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+func GenerateUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func GenerateRealityKeyPair() (privB64, pubB64 string, err error) {
+	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+	privB64 = base64.RawURLEncoding.EncodeToString(priv.Bytes())
+	pubB64 = base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
+	return privB64, pubB64, nil
+}
+
+func GenerateShortID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func BuildXrayServerConfig(db PanelDatabase) (string, error) {
+	now := time.Now().UnixMilli()
+	var inbounds []any
+
+	for _, inb := range db.Inbounds {
+		if !inb.Enabled {
+			continue
+		}
+		var activeClients []ClientConfig
+		for _, c := range inb.Clients {
+			if !c.Enabled {
+				continue
+			}
+			if c.ExpiryMs > 0 && c.ExpiryMs < now {
+				continue
+			}
+			if c.TotalGB > 0 && (c.UpBytes+c.DownBytes) >= c.TotalGB*1024*1024*1024 {
+				continue
+			}
+			activeClients = append(activeClients, c)
+		}
+
+		var settings map[string]any
+		switch strings.ToLower(inb.Protocol) {
+		case "vless":
+			var cl []any
+			for _, c := range activeClients {
+				entry := map[string]any{
+					"id":    c.ID,
+					"email": c.Email,
+				}
+				if c.Flow != "" {
+					entry["flow"] = c.Flow
+				}
+				cl = append(cl, entry)
+			}
+			settings = map[string]any{
+				"clients":    cl,
+				"decryption": "none",
+			}
+		case "vmess":
+			var cl []any
+			for _, c := range activeClients {
+				cl = append(cl, map[string]any{
+					"id":    c.ID,
+					"email": c.Email,
+				})
+			}
+			settings = map[string]any{"clients": cl}
+		case "trojan":
+			var cl []any
+			for _, c := range activeClients {
+				cl = append(cl, map[string]any{
+					"password": c.ID,
+					"email":    c.Email,
+				})
+			}
+			settings = map[string]any{"clients": cl}
+		case "shadowsocks":
+			method := inb.Method
+			if method == "" {
+				method = "aes-256-gcm"
+			}
+			var cl []any
+			for _, c := range activeClients {
+				cl = append(cl, map[string]any{
+					"password": c.ID,
+					"email":    c.Email,
+				})
+			}
+			settings = map[string]any{
+				"method":  method,
+				"clients": cl,
+				"network": "tcp,udp",
+			}
+		default:
+			continue
+		}
+
+		listen := inb.Listen
+		if listen == "" {
+			listen = "0.0.0.0"
+		}
+		netType := strings.ToLower(inb.Network)
+		if netType == "" {
+			netType = "tcp"
+		}
+		sec := strings.ToLower(inb.Security)
+		if sec == "" {
+			sec = "none"
+		}
+
+		stream := map[string]any{
+			"network":  netType,
+			"security": sec,
+		}
+		switch netType {
+		case "ws":
+			ws := map[string]any{}
+			if inb.Path != "" {
+				ws["path"] = inb.Path
+			}
+			if inb.Host != "" {
+				ws["host"] = inb.Host
+			}
+			stream["wsSettings"] = ws
+		case "grpc":
+			grpc := map[string]any{}
+			if inb.Path != "" {
+				grpc["serviceName"] = inb.Path
+			}
+			stream["grpcSettings"] = grpc
+		}
+
+		if sec == "reality" {
+			target := inb.Reality.Dest
+			if target == "" {
+				target = "www.google.com:443"
+			}
+			sniList := inb.Reality.ServerNames
+			if len(sniList) == 0 {
+				sniList = []string{strings.Split(target, ":")[0]}
+			}
+			shortIDs := inb.Reality.ShortIDs
+			if len(shortIDs) == 0 {
+				shortIDs = []string{""}
+			}
+			stream["realitySettings"] = map[string]any{
+				"show":        false,
+				"target":      target,
+				"xver":        0,
+				"serverNames": sniList,
+				"privateKey":  inb.Reality.PrivateKey,
+				"shortIds":    shortIDs,
+			}
+		} else if sec == "tls" && inb.TLS.CertFile != "" && inb.TLS.KeyFile != "" {
+			stream["tlsSettings"] = map[string]any{
+				"serverName": inb.TLS.ServerName,
+				"certificates": []any{
+					map[string]any{
+						"certificateFile": inb.TLS.CertFile,
+						"keyFile":         inb.TLS.KeyFile,
+					},
+				},
+			}
+		}
+
+		tag := inb.Tag
+		if tag == "" {
+			tag = fmt.Sprintf("inbound-%d", inb.Port)
+		}
+
+		inbounds = append(inbounds, map[string]any{
+			"tag":            tag,
+			"listen":         listen,
+			"port":           inb.Port,
+			"protocol":       strings.ToLower(inb.Protocol),
+			"settings":       settings,
+			"streamSettings": stream,
+			"sniffing": map[string]any{
+				"enabled":      true,
+				"destOverride": []string{"http", "tls", "quic"},
+				"routeOnly":    true,
+			},
+		})
+	}
+
+	cfg := map[string]any{
+		"log":      map[string]any{"loglevel": "warning"},
+		"inbounds": inbounds,
+		"outbounds": []any{
+			map[string]any{"tag": "direct", "protocol": "freedom"},
+			map[string]any{"tag": "block", "protocol": "blackhole"},
+		},
+		"routing": map[string]any{
+			"domainStrategy": "AsIs",
+			"rules": []any{
+				map[string]any{
+					"type":        "field",
+					"outboundTag": "block",
+					"ip":          []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"},
+				},
+			},
+		},
+	}
+
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	return string(b), err
+}
+
+func BuildClientShareURI(inb InboundConfig, c ClientConfig, host string) string {
+	if host == "" {
+		host = "YOUR_SERVER_IP"
+	}
+	remark := url.PathEscape(fmt.Sprintf("%s-%s", inb.Remark, c.Email))
+	netType := strings.ToLower(inb.Network)
+	if netType == "" {
+		netType = "tcp"
+	}
+	sec := strings.ToLower(inb.Security)
+	if sec == "" {
+		sec = "none"
+	}
+
+	switch strings.ToLower(inb.Protocol) {
+	case "vless":
+		q := url.Values{}
+		q.Set("type", netType)
+		q.Set("security", sec)
+		if inb.Path != "" {
+			q.Set("path", inb.Path)
+		}
+		if inb.Host != "" {
+			q.Set("host", inb.Host)
+		}
+		if c.Flow != "" {
+			q.Set("flow", c.Flow)
+		}
+		if sec == "reality" {
+			sni := "www.google.com"
+			if len(inb.Reality.ServerNames) > 0 {
+				sni = inb.Reality.ServerNames[0]
+			}
+			sid := ""
+			if len(inb.Reality.ShortIDs) > 0 {
+				sid = inb.Reality.ShortIDs[0]
+			}
+			q.Set("sni", sni)
+			q.Set("fp", "chrome")
+			q.Set("pbk", inb.Reality.PublicKey)
+			q.Set("sid", sid)
+		} else if sec == "tls" && inb.TLS.ServerName != "" {
+			q.Set("sni", inb.TLS.ServerName)
+		}
+		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", c.ID, host, inb.Port, q.Encode(), remark)
+	case "vmess":
+		obj := map[string]any{
+			"v":    "2",
+			"ps":   fmt.Sprintf("%s-%s", inb.Remark, c.Email),
+			"add":  host,
+			"port": inb.Port,
+			"id":   c.ID,
+			"aid":  "0",
+			"net":  netType,
+			"type": "none",
+			"host": inb.Host,
+			"path": inb.Path,
+			"tls":  sec,
+			"sni":  inb.TLS.ServerName,
+		}
+		b, _ := json.Marshal(obj)
+		return "vmess://" + base64.StdEncoding.EncodeToString(b)
+	case "trojan":
+		q := url.Values{}
+		q.Set("type", netType)
+		q.Set("security", sec)
+		if inb.TLS.ServerName != "" {
+			q.Set("sni", inb.TLS.ServerName)
+		}
+		return fmt.Sprintf("trojan://%s@%s:%d?%s#%s", c.ID, host, inb.Port, q.Encode(), remark)
+	case "shadowsocks":
+		method := inb.Method
+		if method == "" {
+			method = "aes-256-gcm"
+		}
+		cred := base64.StdEncoding.EncodeToString([]byte(method + ":" + c.ID))
+		return fmt.Sprintf("ss://%s@%s:%d#%s", cred, host, inb.Port, remark)
+	default:
+		return ""
+	}
+}
+
+type XrayManager struct {
+	mu          sync.Mutex
+	store       *AtomicStore
+	dataDir     string
+	xrayPath    string
+	cmd         *exec.Cmd
+	running     bool
+	startedAt   int64
+	restarts    int
+	lastError   string
+	logs        []PanelLog
+	stopWatch   chan struct{}
+}
+
+func NewXrayManager(store *AtomicStore, dataDir string) *XrayManager {
+	binName := "xray"
+	if runtime.GOOS == "windows" {
+		binName = "xray.exe"
+	}
+	m := &XrayManager{
+		store:    store,
+		dataDir:  dataDir,
+		xrayPath: filepath.Join(dataDir, binName),
+	}
+	m.addLog("INFO", "Spy-UI XrayManager initialized")
+	return m
+}
+
+func (m *XrayManager) addLog(level, msg string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.logs) >= 250 {
+		m.logs = m.logs[1:]
+	}
+	m.logs = append(m.logs, PanelLog{
+		Time:    time.Now().Format("15:04:05"),
+		Level:   level,
+		Message: msg,
+	})
+}
+
+func (m *XrayManager) ensureBinary() error {
+	if _, err := os.Stat(m.xrayPath); err == nil {
+		return nil
+	}
+	if p, err := exec.LookPath(filepath.Base(m.xrayPath)); err == nil {
+		m.xrayPath = p
+		return nil
+	}
+
+	assetName := "Xray-linux-64.zip"
+	if runtime.GOOS == "windows" {
+		assetName = "Xray-windows-64.zip"
+	} else if runtime.GOARCH == "arm64" {
+		assetName = "Xray-linux-arm64-v8a.zip"
+	}
+	dlURL := "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/" + assetName
+	m.addLog("INFO", "Downloading Xray-core v26.12.22 ("+assetName+")...")
+	client := &http.Client{Timeout: 120 * time.Second}
+	resp, err := client.Get(dlURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d downloading xray", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return err
+	}
+	target := filepath.Base(m.xrayPath)
+	for _, f := range zr.File {
+		if strings.EqualFold(filepath.Base(f.Name), target) {
+			rc, err := f.Open()
+			if err != nil {
+				return err
+			}
+			out, err := os.OpenFile(m.xrayPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+			if err != nil {
+				_ = rc.Close()
+				return err
+			}
+			_, copyErr := io.Copy(out, rc)
+			_ = out.Close()
+			_ = rc.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			m.addLog("INFO", "Xray-core v26.12.22 installed")
+			return nil
+		}
+	}
+	return fmt.Errorf("binary %s not found in archive", target)
+}
+
+func (m *XrayManager) StartOrRestart() error {
+	m.Stop()
+	if err := m.ensureBinary(); err != nil {
+		m.mu.Lock()
+		m.lastError = err.Error()
+		m.mu.Unlock()
+		m.addLog("ERROR", err.Error())
+		return err
+	}
+
+	db := m.store.Snapshot()
+	cfgJSON, err := BuildXrayServerConfig(db)
+	if err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(m.dataDir, "xray-server.json")
+	if err := os.WriteFile(cfgPath, []byte(cfgJSON), 0o600); err != nil {
+		return err
+	}
+
+	cmd := exec.Command(m.xrayPath, "run", "-c", cfgPath)
+	var stderr bytes.Buffer
+	stdout, _ := cmd.StdoutPipe()
+	cmd.Stderr = &stderr
+
+	if err := cmd.Start(); err != nil {
+		m.mu.Lock()
+		m.lastError = err.Error()
+		m.mu.Unlock()
+		return err
+	}
+
+	go func() {
+		if stdout == nil {
+			return
+		}
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			if txt := strings.TrimSpace(sc.Text()); txt != "" {
+				m.addLog("INFO", "xray: "+txt)
+			}
+		}
+	}()
+
+	time.Sleep(500 * time.Millisecond)
+	if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = "xray exited immediately"
+		}
+		m.mu.Lock()
+		m.lastError = msg
+		m.running = false
+		m.mu.Unlock()
+		m.addLog("ERROR", msg)
+		return fmt.Errorf("%s", msg)
+	}
+
+	m.mu.Lock()
+	m.cmd = cmd
+	m.running = true
+	m.startedAt = time.Now().UnixMilli()
+	m.lastError = ""
+	stopCh := make(chan struct{})
+	m.stopWatch = stopCh
+	m.mu.Unlock()
+
+	m.addLog("INFO", "Xray server core started cleanly")
+	go m.watchProcess(cmd, stopCh)
+	return nil
+}
+
+func (m *XrayManager) watchProcess(cmd *exec.Cmd, stopCh chan struct{}) {
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	select {
+	case <-stopCh:
+		return
+	case err := <-done:
+		m.mu.Lock()
+		m.running = false
+		m.restarts++
+		m.lastError = fmt.Sprintf("xray exited (%v), watchdog restarting...", err)
+		m.mu.Unlock()
+		m.addLog("WARN", "Watchdog detected Xray exit; restarting in 2s...")
+		time.Sleep(2 * time.Second)
+		_ = m.StartOrRestart()
+	}
+}
+
+func (m *XrayManager) Stop() {
+	m.mu.Lock()
+	if m.stopWatch != nil {
+		close(m.stopWatch)
+		m.stopWatch = nil
+	}
+	cmd := m.cmd
+	m.cmd = nil
+	m.running = false
+	m.mu.Unlock()
+
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+}
+
+func (m *XrayManager) Status() map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return map[string]any{
+		"running":   m.running,
+		"startedAt": m.startedAt,
+		"restarts":  m.restarts,
+		"lastError": m.lastError,
+		"logs":      m.logs,
+	}
+}
