@@ -48,6 +48,29 @@ type InboundConfig struct {
 	CreatedAt       int64          `json:"createdAt"`
 }
 
+type OutboundConfig struct {
+	ID          string `json:"id"`
+	Tag         string `json:"tag"`
+	Protocol    string `json:"protocol"` // vless, vmess, trojan, shadowsocks, socks, freedom, blackhole
+	Address     string `json:"address"`
+	Port        int    `json:"port"`
+	UUIDOrPass  string `json:"uuidOrPass"`
+	Flow        string `json:"flow"`
+	Network     string `json:"network"`
+	Security    string `json:"security"`
+	SNI         string `json:"sni"`
+	Host        string `json:"host"`
+	Path        string `json:"path"`
+	PublicKey   string `json:"publicKey"`
+	ShortID     string `json:"shortId"`
+	Fingerprint string `json:"fingerprint"`
+	Method      string `json:"method"`
+	Sockopt     bool   `json:"sockopt"`
+	IsDefault   bool   `json:"isDefault"`
+	Enabled     bool   `json:"enable"`
+	LatencyMs   *int64 `json:"latencyMs,omitempty"`
+}
+
 type PanelSettings struct {
 	ListenPort    int    `json:"listenPort"`
 	Username      string `json:"username"`
@@ -58,8 +81,9 @@ type PanelSettings struct {
 }
 
 type PanelDatabase struct {
-	Settings PanelSettings   `json:"settings"`
-	Inbounds []InboundConfig `json:"inbounds"`
+	Settings  PanelSettings    `json:"settings"`
+	Inbounds  []InboundConfig  `json:"inbounds"`
+	Outbounds []OutboundConfig `json:"outbounds"`
 }
 
 type PanelLog struct {

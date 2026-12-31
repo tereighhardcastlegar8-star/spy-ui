@@ -231,27 +231,115 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 		})
 	}
 
-	cfg := map[string]any{
-		"log":      map[string]any{"loglevel": "warning"},
-		"inbounds": inbounds,
-		"outbounds": []any{
-			map[string]any{"tag": "direct", "protocol": "freedom"},
-			map[string]any{"tag": "block", "protocol": "blackhole"},
+	var outbounds []any
+	defaultOutboundTag := "direct"
+	for _, ob := range db.Outbounds {
+		if !ob.Enabled {
+			continue
+		}
+		if ob.IsDefault {
+			defaultOutboundTag = ob.Tag
+		}
+		outbounds = append(outbounds, buildServerOutboundJSON(ob))
+	}
+	outbounds = append(outbounds,
+		map[string]any{"tag": "direct", "protocol": "freedom"},
+		map[string]any{"tag": "block", "protocol": "blackhole"},
+	)
+
+	rules := []any{
+		map[string]any{
+			"type":        "field",
+			"outboundTag": "block",
+			"ip":          []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"},
 		},
+	}
+	if defaultOutboundTag != "direct" {
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"outboundTag": defaultOutboundTag,
+			"network":     []string{"tcp", "udp"},
+		})
+	}
+
+	cfg := map[string]any{
+		"log":       map[string]any{"loglevel": "warning"},
+		"inbounds":  inbounds,
+		"outbounds": outbounds,
 		"routing": map[string]any{
 			"domainStrategy": "AsIs",
-			"rules": []any{
-				map[string]any{
-					"type":        "field",
-					"outboundTag": "block",
-					"ip":          []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"},
-				},
-			},
+			"rules":          rules,
 		},
 	}
 
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
+}
+
+func buildServerOutboundJSON(ob OutboundConfig) map[string]any {
+	proto := strings.ToLower(ob.Protocol)
+	switch proto {
+	case "freedom":
+		return map[string]any{"tag": ob.Tag, "protocol": "freedom"}
+	case "blackhole":
+		return map[string]any{"tag": ob.Tag, "protocol": "blackhole"}
+	case "vless":
+		s := map[string]any{"address": ob.Address, "port": ob.Port, "id": ob.UUIDOrPass, "encryption": "none"}
+		if ob.Flow != "" {
+			s["flow"] = ob.Flow
+		}
+		return map[string]any{"tag": ob.Tag, "protocol": "vless", "settings": s, "streamSettings": buildOutboundStreamJSON(ob)}
+	case "vmess":
+		return map[string]any{"tag": ob.Tag, "protocol": "vmess", "settings": map[string]any{"address": ob.Address, "port": ob.Port, "id": ob.UUIDOrPass, "security": "auto"}, "streamSettings": buildOutboundStreamJSON(ob)}
+	case "trojan":
+		return map[string]any{"tag": ob.Tag, "protocol": "trojan", "settings": map[string]any{"address": ob.Address, "port": ob.Port, "password": ob.UUIDOrPass}, "streamSettings": buildOutboundStreamJSON(ob)}
+	case "shadowsocks":
+		m := ob.Method
+		if m == "" {
+			m = "aes-256-gcm"
+		}
+		return map[string]any{"tag": ob.Tag, "protocol": "shadowsocks", "settings": map[string]any{"address": ob.Address, "port": ob.Port, "method": m, "password": ob.UUIDOrPass}}
+	case "socks":
+		return map[string]any{"tag": ob.Tag, "protocol": "socks", "settings": map[string]any{"address": ob.Address, "port": ob.Port}}
+	default:
+		return map[string]any{"tag": ob.Tag, "protocol": "freedom"}
+	}
+}
+
+func buildOutboundStreamJSON(ob OutboundConfig) map[string]any {
+	netType := strings.ToLower(ob.Network)
+	if netType == "" {
+		netType = "tcp"
+	}
+	sec := strings.ToLower(ob.Security)
+	if sec == "" {
+		sec = "none"
+	}
+	ss := map[string]any{"network": netType, "security": sec}
+	if netType == "ws" {
+		ss["wsSettings"] = map[string]any{"path": ob.Path, "host": ob.Host}
+	} else if netType == "grpc" {
+		ss["grpcSettings"] = map[string]any{"serviceName": ob.Path}
+	} else if netType == "xhttp" {
+		ss["xhttpSettings"] = map[string]any{"path": ob.Path, "host": ob.Host}
+	}
+	if sec == "tls" {
+		sni := ob.SNI
+		if sni == "" {
+			sni = ob.Address
+		}
+		ss["tlsSettings"] = map[string]any{"serverName": sni}
+	} else if sec == "reality" {
+		fp := ob.Fingerprint
+		if fp == "" {
+			fp = "chrome"
+		}
+		ss["realitySettings"] = map[string]any{"serverName": ob.SNI, "fingerprint": fp, "publicKey": ob.PublicKey, "shortId": ob.ShortID, "spiderX": "/"}
+	}
+	if ob.Sockopt {
+		ss["sockopt"] = map[string]any{"tcpKeepAliveInterval": 15, "tcpFastOpen": true}
+	}
+	return ss
 }
 
 func BuildClientShareURI(inb InboundConfig, c ClientConfig, host string) string {

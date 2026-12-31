@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -155,6 +156,7 @@ func main() {
 		writeJSON(w, map[string]any{
 			"xray":         mgr.Status(),
 			"inbounds":     inbViews,
+			"outbounds":    db.Outbounds,
 			"settings":     map[string]any{"listenPort": db.Settings.ListenPort, "username": db.Settings.Username, "serverHost": db.Settings.ServerHost, "language": db.Settings.Language},
 			"totalClients": totalClients,
 			"memMB":        fmt.Sprintf("%.1f", float64(mem.Alloc)/1024.0/1024.0),
@@ -325,6 +327,93 @@ func main() {
 			return nil
 		})
 		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/outbounds", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			var ob OutboundConfig
+			if err := json.NewDecoder(r.Body).Decode(&ob); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			ob.ID = randomHex(8)
+			ob.Enabled = true
+			if ob.Tag == "" {
+				ob.Tag = fmt.Sprintf("%s-%s", ob.Protocol, randomHex(3))
+			}
+			_ = store.Update(func(db *PanelDatabase) error {
+				if ob.IsDefault {
+					for i := range db.Outbounds {
+						db.Outbounds[i].IsDefault = false
+					}
+				}
+				db.Outbounds = append(db.Outbounds, ob)
+				return nil
+			})
+			_ = mgr.StartOrRestart()
+			writeJSON(w, ob)
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			_ = store.Update(func(db *PanelDatabase) error {
+				var kept []OutboundConfig
+				for _, x := range db.Outbounds {
+					if x.ID != id {
+						kept = append(kept, x)
+					}
+				}
+				db.Outbounds = kept
+				return nil
+			})
+			_ = mgr.StartOrRestart()
+			writeJSON(w, map[string]any{"ok": true})
+		}
+	}))
+
+	mux.HandleFunc("/api/outbounds/toggle", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Outbounds {
+				if db.Outbounds[i].ID == id {
+					db.Outbounds[i].Enabled = !db.Outbounds[i].Enabled
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/outbounds/test", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		db := store.Snapshot()
+		results := map[string]int64{}
+		for _, ob := range db.Outbounds {
+			if ob.Address == "" || ob.Port <= 0 {
+				continue
+			}
+			start := time.Now()
+			conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", ob.Address, ob.Port), 3*time.Second)
+			if err == nil {
+				_ = conn.Close()
+				ms := time.Since(start).Milliseconds()
+				if ms < 1 {
+					ms = 1
+				}
+				results[ob.ID] = ms
+			}
+		}
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Outbounds {
+				if ms, ok := results[db.Outbounds[i].ID]; ok {
+					val := ms
+					db.Outbounds[i].LatencyMs = &val
+				} else {
+					db.Outbounds[i].LatencyMs = nil
+				}
+			}
+			return nil
+		})
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 
