@@ -585,8 +585,16 @@ async function toggleInb(id) { await apiFetch('/api/inbounds/toggle?id=' + encod
 async function delInb(id) { if (confirm('حذف المدخل؟')) { await apiFetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); } }
 async function restartXray() { await apiFetch('/api/xray/restart', { method: 'POST' }); loadStatus(); }
 async function saveSettings() {
-  await apiFetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverHost: $('setHost').value, username: $('setUser').value, newPassword: $('setPass').value }) });
-  alert('تم حفظ الإعدادات');
+  const res = await apiFetch('/api/settings', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ serverHost: $('setHost').value, username: $('setUser').value, newPassword: $('setPass').value })
+  });
+  if (res.ok) {
+    $('setPass').value = '';
+    alert('تم حفظ الإعدادات وكلمة المرور بنجاح');
+  } else {
+    alert('فشل حفظ الإعدادات');
+  }
   loadStatus();
 }
 async function toggleLang() {
