@@ -81,14 +81,16 @@ type RoutingRule struct {
 }
 
 type PanelSettings struct {
-	ListenPort    int    `json:"listenPort"`
-	Username      string `json:"username"`
-	PasswordHash  string `json:"passwordHash"`
-	SessionSecret string `json:"sessionSecret"`
-	ServerHost    string `json:"serverHost"`
-	Language      string `json:"language"`
-	BlockAds      bool   `json:"blockAds"`
-	BlockTorrent  bool   `json:"blockTorrent"`
+	ListenPort     int    `json:"listenPort"`
+	Username       string `json:"username"`
+	PasswordHash   string `json:"passwordHash"`
+	SessionSecret  string `json:"sessionSecret"`
+	ServerHost     string `json:"serverHost"`
+	Language       string `json:"language"`
+	BlockAds       bool   `json:"blockAds"`
+	BlockTorrent   bool   `json:"blockTorrent"`
+	BypassRU       bool   `json:"bypassRU"`
+	BlockSpamPorts bool   `json:"blockSpamPorts"`
 }
 
 type PanelDatabase struct {

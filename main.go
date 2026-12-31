@@ -160,12 +160,14 @@ func main() {
 			"routingRules": db.RoutingRules,
 			"telemetry":    ReadSystemTelemetry(),
 			"settings": map[string]any{
-				"listenPort":   db.Settings.ListenPort,
-				"username":     db.Settings.Username,
-				"serverHost":   db.Settings.ServerHost,
-				"language":     db.Settings.Language,
-				"blockAds":     db.Settings.BlockAds,
-				"blockTorrent": db.Settings.BlockTorrent,
+				"listenPort":     db.Settings.ListenPort,
+				"username":       db.Settings.Username,
+				"serverHost":     db.Settings.ServerHost,
+				"language":       db.Settings.Language,
+				"blockAds":       db.Settings.BlockAds,
+				"blockTorrent":   db.Settings.BlockTorrent,
+				"bypassRU":       db.Settings.BypassRU,
+				"blockSpamPorts": db.Settings.BlockSpamPorts,
 			},
 			"totalClients": totalClients,
 			"memMB":        fmt.Sprintf("%.1f", float64(mem.Alloc)/1024.0/1024.0),
@@ -526,12 +528,14 @@ func main() {
 
 	mux.HandleFunc("/api/settings", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ServerHost   string `json:"serverHost"`
-			Username     string `json:"username"`
-			NewPassword  string `json:"newPassword"`
-			Language     string `json:"language"`
-			BlockAds     *bool  `json:"blockAds"`
-			BlockTorrent *bool  `json:"blockTorrent"`
+			ServerHost     string `json:"serverHost"`
+			Username       string `json:"username"`
+			NewPassword    string `json:"newPassword"`
+			Language       string `json:"language"`
+			BlockAds       *bool  `json:"blockAds"`
+			BlockTorrent   *bool  `json:"blockTorrent"`
+			BypassRU       *bool  `json:"bypassRU"`
+			BlockSpamPorts *bool  `json:"blockSpamPorts"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		needRestart := false
@@ -554,6 +558,14 @@ func main() {
 			}
 			if body.BlockTorrent != nil {
 				db.Settings.BlockTorrent = *body.BlockTorrent
+				needRestart = true
+			}
+			if body.BypassRU != nil {
+				db.Settings.BypassRU = *body.BypassRU
+				needRestart = true
+			}
+			if body.BlockSpamPorts != nil {
+				db.Settings.BlockSpamPorts = *body.BlockSpamPorts
 				needRestart = true
 			}
 			return nil

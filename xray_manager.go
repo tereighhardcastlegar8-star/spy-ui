@@ -274,12 +274,38 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 			"protocol":    []string{"bittorrent"},
 		})
 	}
+	if db.Settings.BlockSpamPorts {
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"outboundTag": "block",
+			"port":        "25,465,587,135,137-139,445",
+		})
+	}
 	if db.Settings.BlockAds {
 		rules = append(rules, map[string]any{
 			"type":        "field",
 			"outboundTag": "block",
 			"domain":      []string{"domain:doubleclick.net", "domain:googlesyndication.com", "domain:googleadservices.com", "domain:ads.facebook.com", "domain:adservice.google.com"},
 		})
+	}
+	if db.Settings.BypassRU {
+		rules = append(rules,
+			map[string]any{
+				"type":        "field",
+				"outboundTag": "direct",
+				"domain": []string{
+					"domain:.ru", "domain:.su", "domain:.xn--p1ai",
+					"domain:yandex.ru", "domain:ya.ru", "domain:vk.com", "domain:ok.ru",
+					"domain:mail.ru", "domain:sberbank.ru", "domain:tbank.ru", "domain:gosuslugi.ru",
+					"domain:ozon.ru", "domain:wildberries.ru", "domain:avito.ru", "domain:kinopoisk.ru",
+				},
+			},
+			map[string]any{
+				"type":        "field",
+				"outboundTag": "direct",
+				"ip":          []string{"geoip:ru"},
+			},
+		)
 	}
 	for _, rr := range db.RoutingRules {
 		if !rr.Enabled || rr.OutboundTag == "" {
@@ -567,13 +593,20 @@ func (m *XrayManager) ensureBinary() error {
 		return err
 	}
 	target := filepath.Base(m.xrayPath)
+	found := false
 	for _, f := range zr.File {
-		if strings.EqualFold(filepath.Base(f.Name), target) {
+		base := filepath.Base(f.Name)
+		if strings.EqualFold(base, target) || strings.EqualFold(base, "geoip.dat") || strings.EqualFold(base, "geosite.dat") {
+			destPath := filepath.Join(m.dataDir, base)
+			if strings.EqualFold(base, target) {
+				destPath = m.xrayPath
+				found = true
+			}
 			rc, err := f.Open()
 			if err != nil {
 				return err
 			}
-			out, err := os.OpenFile(m.xrayPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+			out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 			if err != nil {
 				_ = rc.Close()
 				return err
@@ -584,9 +617,11 @@ func (m *XrayManager) ensureBinary() error {
 			if copyErr != nil {
 				return copyErr
 			}
-			m.addLog("INFO", "Xray-core v26.12.22 installed")
-			return nil
 		}
+	}
+	if found {
+		m.addLog("INFO", "Xray-core v26.12.22 + geoip/geosite installed")
+		return nil
 	}
 	return fmt.Errorf("binary %s not found in archive", target)
 }
@@ -612,6 +647,7 @@ func (m *XrayManager) StartOrRestart() error {
 	}
 
 	cmd := exec.Command(m.xrayPath, "run", "-c", cfgPath)
+	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+m.dataDir)
 	var stderr bytes.Buffer
 	stdout, _ := cmd.StdoutPipe()
 	cmd.Stderr = &stderr

@@ -259,8 +259,11 @@
         <div class="toolbar">
           <strong>الحماية وقواعد التوجيه الذكي (Smart Routing)</strong>
           <div class="row">
+            <label class="row" style="font-size:12px"><input type="checkbox" id="chkRU" style="width:auto" onchange="saveProtection()"> تجاوز النطاقات الروسية (RU Direct)</label>
             <label class="row" style="font-size:12px"><input type="checkbox" id="chkAds" style="width:auto" onchange="saveProtection()"> حظر الإعلانات</label>
             <label class="row" style="font-size:12px"><input type="checkbox" id="chkTorrent" style="width:auto" onchange="saveProtection()"> حظر التورنت</label>
+            <label class="row" style="font-size:12px"><input type="checkbox" id="chkPorts" style="width:auto" onchange="saveProtection()"> حظر المنافذ المزعجة</label>
+            <button class="btn btn-primary btn-sm" onclick="enableRuChainPreset()">تفعيل الكل (وضع روسيا + الخارج)</button>
           </div>
         </div>
         <div class="row" style="margin-bottom:12px">
@@ -587,6 +590,8 @@ function renderAll() {
   $('stActive').textContent = active;
   $('chkAds').checked = !!settings.blockAds;
   $('chkTorrent').checked = !!settings.blockTorrent;
+  $('chkRU').checked = !!settings.bypassRU;
+  $('chkPorts').checked = !!settings.blockSpamPorts;
 
   const opts = ['<option value="direct">direct (مباشر)</option>','<option value="block">block (حظر)</option>'];
   (outbounds || []).forEach(o => opts.push(`<option value="${esc(o.tag)}">${esc(o.tag)}</option>`));
@@ -620,7 +625,23 @@ async function addRule() {
 async function toggleRule(id) { await apiFetch('/api/rules/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
 async function delRule(id) { await apiFetch('/api/rules?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); }
 async function saveProtection() {
-  await apiFetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ blockAds: $('chkAds').checked, blockTorrent: $('chkTorrent').checked }) });
+  await apiFetch('/api/settings', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      blockAds: $('chkAds').checked,
+      blockTorrent: $('chkTorrent').checked,
+      bypassRU: $('chkRU').checked,
+      blockSpamPorts: $('chkPorts').checked
+    })
+  });
+  loadStatus();
+}
+async function enableRuChainPreset() {
+  await apiFetch('/api/settings', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ blockAds: true, blockTorrent: true, bypassRU: true, blockSpamPorts: true })
+  });
+  alert('تم تفعيل توجيه روسيا المباشر + حظر الإعلانات والتورنت والمنافذ!');
   loadStatus();
 }
 async function downloadBackup() {
