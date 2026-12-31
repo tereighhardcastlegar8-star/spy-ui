@@ -111,13 +111,37 @@ func main() {
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
 		db := store.Snapshot()
+		host := db.Settings.ServerHost
+		if host == "" {
+			host = strings.Split(r.Host, ":")[0]
+		}
 		totalClients := 0
+		type ClientView struct {
+			ClientConfig
+			ShareURI string `json:"shareUri"`
+		}
+		type InboundView struct {
+			InboundConfig
+			Clients []ClientView `json:"clients"`
+		}
+		var inbViews []InboundView
 		for _, inb := range db.Inbounds {
 			totalClients += len(inb.Clients)
+			var cViews []ClientView
+			for _, c := range inb.Clients {
+				cViews = append(cViews, ClientView{
+					ClientConfig: c,
+					ShareURI:     BuildClientShareURI(inb, c, host),
+				})
+			}
+			inbViews = append(inbViews, InboundView{
+				InboundConfig: inb,
+				Clients:       cViews,
+			})
 		}
 		writeJSON(w, map[string]any{
 			"xray":         mgr.Status(),
-			"inbounds":     db.Inbounds,
+			"inbounds":     inbViews,
 			"settings":     map[string]any{"listenPort": db.Settings.ListenPort, "username": db.Settings.Username, "serverHost": db.Settings.ServerHost, "language": db.Settings.Language},
 			"totalClients": totalClients,
 			"memMB":        fmt.Sprintf("%.1f", float64(mem.Alloc)/1024.0/1024.0),

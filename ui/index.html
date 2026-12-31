@@ -179,9 +179,11 @@ function render() {
   inboundsTable.innerHTML = (inbounds||[]).map(inb => {
     const clientsHtml = (inb.clients||[]).map(c => {
       const subUrl = `${location.origin}/sub/${c.subId}`;
-      return `<div style="margin-bottom:4px">
-        <span>${esc(c.email)}</span>
-        <button class="btn" style="padding:2px 7px;font-size:10px" onclick="copyText('${subUrl}')">نسخ الاشتراك</button>
+      const keyUri = c.shareUri || '';
+      return `<div style="margin-bottom:6px;display:flex;gap:4px;align-items:center;flex-wrap:wrap">
+        <span style="font-weight:600">${esc(c.email)}</span>
+        <button class="btn btn-primary" style="padding:2px 8px;font-size:10px" onclick='copyText(${JSON.stringify(keyUri)})'>نسخ المفتاح</button>
+        <button class="btn" style="padding:2px 8px;font-size:10px" onclick='copyText(${JSON.stringify(subUrl)})'>نسخ الاشتراك</button>
       </div>`;
     }).join('');
     return `<tr>
@@ -269,8 +271,30 @@ async function toggleLang() {
 }
 
 function copyText(txt) {
-  navigator.clipboard?.writeText(txt);
-  alert('تم النسخ: ' + txt);
+  if (!txt) return;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(txt).then(() => alert('تم النسخ:\n' + txt)).catch(() => fallbackCopy(txt));
+  } else {
+    fallbackCopy(txt);
+  }
+}
+
+function fallbackCopy(txt) {
+  const ta = document.createElement('textarea');
+  ta.value = txt;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  if (ok) {
+    alert('تم النسخ:\n' + txt);
+  } else {
+    prompt('انسخ النص التالي:', txt);
+  }
 }
 
 function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
