@@ -21,7 +21,7 @@ else
     echo "Unsupported architecture: $ARCH (currently amd64/x86_64)"
     exit 1
   fi
-  curl -fL "https://github.com/$REPO/releases/latest/download/spy-ui-linux-amd64" -o "$BIN_DEST"
+  curl -fL "https://github.com/$REPO/raw/main/spy-ui-linux-amd64" -o "$BIN_DEST"
 fi
 
 chmod +x "$BIN_DEST"
