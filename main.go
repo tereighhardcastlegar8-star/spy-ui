@@ -394,6 +394,25 @@ func main() {
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 
+	mux.HandleFunc("/api/outbounds/default", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Outbounds {
+				if db.Outbounds[i].ID == id {
+					db.Outbounds[i].IsDefault = !db.Outbounds[i].IsDefault
+					if db.Outbounds[i].IsDefault {
+						db.Outbounds[i].Enabled = true
+					}
+				} else {
+					db.Outbounds[i].IsDefault = false
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
 	mux.HandleFunc("/api/outbounds/test", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		db := store.Snapshot()
 		results := map[string]int64{}

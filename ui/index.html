@@ -481,10 +481,16 @@
           </select>
         </div>
         <div class="form-row"><span class="form-lbl">SNI</span><input id="obSni" placeholder="www.cloudflare.com"></div>
+        <div class="form-row"><span class="form-lbl">Host / Path</span>
+          <div class="row" style="flex-wrap:nowrap"><input id="obHost" placeholder="Host"><input id="obPath" placeholder="/path"></div>
+        </div>
+        <div class="form-row"><span class="form-lbl">Flow / uTLS</span>
+          <div class="row" style="flex-wrap:nowrap"><input id="obFlow" placeholder="xtls-rprx-vision"><input id="obFp" placeholder="chrome"></div>
+        </div>
         <div class="form-row"><span class="form-lbl">Public Key</span><input id="obPub" placeholder="لـ Reality"></div>
         <div class="form-row"><span class="form-lbl">Short ID</span><input id="obSid" placeholder="لـ Reality"></div>
-        <div class="form-row"><span class="form-lbl">Sockopts</span><label class="switch"><input type="checkbox" id="obSockopt"><span class="slider"></span></label></div>
-        <div class="form-row"><span class="form-lbl">تعيين كمخرج افتراضي</span><label class="switch"><input type="checkbox" id="obDefault"><span class="slider"></span></label></div>
+        <div class="form-row"><span class="form-lbl">Sockopts</span><label class="switch"><input type="checkbox" id="obSockopt" checked><span class="slider"></span></label></div>
+        <div class="form-row"><span class="form-lbl">تعيين كمصدر للإنترنت</span><label class="switch"><input type="checkbox" id="obDefault" checked><span class="slider"></span></label></div>
       </div>
 
       <div id="obtab-json" class="hidden">
@@ -633,11 +639,16 @@ async function restoreBackup(input) {
 function renderOutbounds() {
   $('outboundsBody').innerHTML = (stateData?.outbounds || []).map(ob => `<tr>
     <td><label class="switch"><input type="checkbox" ${ob.enable ? 'checked' : ''} onchange="toggleOb('${ob.id}')"><span class="slider"></span></label></td>
-    <td><strong>${esc(ob.tag)}</strong> ${ob.isDefault ? '<span class="pill pill-green">افتراضي</span>' : ''}</td>
+    <td><strong>${esc(ob.tag)}</strong> ${ob.isDefault ? '<span class="pill pill-green">مصدر النت النشط</span>' : ''}</td>
     <td><span class="pill pill-blue">${esc(ob.protocol)}</span></td>
     <td>${ob.address ? esc(ob.address) + ':' + ob.port : '-'}</td>
     <td>${ob.latencyMs ? '<span class="pill pill-green">' + ob.latencyMs + ' ms</span>' : '<span class="pill pill-gray">--</span>'}</td>
-    <td><button class="btn btn-danger btn-sm" onclick="delOb('${ob.id}')">حذف</button></td>
+    <td>
+      <div class="row">
+        <button class="btn ${ob.isDefault ? 'btn-primary' : ''} btn-sm" onclick="setDefaultOb('${ob.id}')">${ob.isDefault ? '✓ مفعّل للنت' : 'استخدام للنت'}</button>
+        <button class="btn btn-danger btn-sm" onclick="delOb('${ob.id}')">حذف</button>
+      </div>
+    </td>
   </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px">لا توجد مخارج مخصصة (يعمل direct افتراضياً)</td></tr>';
 }
 
@@ -655,9 +666,13 @@ function buildOutboundPayload() {
     address: $('obAddr').value,
     port: parseInt($('obPort').value || '443', 10),
     uuidOrPass: $('obUUID').value,
+    flow: $('obFlow').value,
     network: $('obNet').value,
     security: $('obSec').value,
     sni: $('obSni').value,
+    host: $('obHost').value,
+    path: $('obPath').value,
+    fingerprint: $('obFp').value,
     publicKey: $('obPub').value,
     shortId: $('obSid').value,
     sockopt: $('obSockopt').checked,
@@ -679,6 +694,8 @@ function importOutboundUri() {
       $('obNet').value = obj.net || 'tcp';
       $('obSec').value = obj.tls === 'tls' ? 'tls' : 'none';
       $('obSni').value = obj.sni || obj.add || '';
+      $('obHost').value = obj.host || '';
+      $('obPath').value = obj.path || '';
     } else {
       const u = new URL(raw);
       const scheme = u.protocol.replace(':', '').toLowerCase();
@@ -690,11 +707,16 @@ function importOutboundUri() {
       $('obNet').value = u.searchParams.get('type') || 'tcp';
       $('obSec').value = u.searchParams.get('security') || 'none';
       $('obSni').value = u.searchParams.get('sni') || '';
+      $('obHost').value = u.searchParams.get('host') || '';
+      $('obPath').value = u.searchParams.get('path') || u.searchParams.get('serviceName') || '';
+      $('obFlow').value = u.searchParams.get('flow') || '';
+      $('obFp').value = u.searchParams.get('fp') || 'chrome';
       $('obPub').value = u.searchParams.get('pbk') || '';
       $('obSid').value = u.searchParams.get('sid') || '';
     }
+    $('obDefault').checked = true;
     updateObJson();
-    alert('تم استيراد الرابط بنجاح');
+    alert('تم استيراد الرابط وتعيينه كمصدر للإنترنت');
   } catch (e) {
     alert('رابط غير صالح');
   }
@@ -705,6 +727,7 @@ async function submitOutbound() {
   $('outboundModal').classList.add('hidden');
   loadStatus();
 }
+async function setDefaultOb(id) { await apiFetch('/api/outbounds/default?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
 async function toggleOb(id) { await apiFetch('/api/outbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
 async function delOb(id) { if (confirm('حذف المخرج؟')) { await apiFetch('/api/outbounds?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); } }
 async function testOutbounds() { await apiFetch('/api/outbounds/test', { method: 'POST' }); loadStatus(); }
