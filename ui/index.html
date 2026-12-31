@@ -6,6 +6,7 @@
 <title>SPY-UI • Xray Panel</title>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #14181F;
     --sidebar: #181C24;
     --card: #1E232D;
@@ -373,41 +374,56 @@
 </div>
 
 <script>
+const $ = id => document.getElementById(id);
 let stateData = null;
 let curSec = 'reality';
+let authToken = localStorage.getItem('spyui_token') || '';
+
+async function apiFetch(url, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  return fetch(url, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
+}
 
 function switchPage(p) {
   ['clients','inbounds','settings','logs'].forEach(x => {
-    document.getElementById('page-'+x).classList.toggle('hidden', x !== p);
-    document.getElementById('nav-'+x).classList.toggle('active', x === p);
+    $('page-'+x).classList.toggle('hidden', x !== p);
+    $('nav-'+x).classList.toggle('active', x === p);
   });
 }
 
 async function doLogin() {
-  const res = await fetch('/api/login', {
+  const res = await apiFetch('/api/login', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ username: loginUser.value, password: loginPass.value })
+    body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value })
   });
-  if (!res.ok) { loginErr.textContent = 'بيانات الدخول غير صحيحة'; return; }
-  loginView.classList.add('hidden');
-  appShell.classList.remove('hidden');
+  if (!res.ok) { $('loginErr').textContent = 'بيانات الدخول غير صحيحة'; return; }
+  const data = await res.json();
+  if (data.token) {
+    authToken = data.token;
+    localStorage.setItem('spyui_token', authToken);
+  }
+  $('loginView').classList.add('hidden');
+  $('appShell').classList.remove('hidden');
   loadStatus();
 }
 
 async function doLogout() {
-  await fetch('/api/logout', { method: 'POST' });
+  authToken = '';
+  localStorage.removeItem('spyui_token');
+  await apiFetch('/api/logout', { method: 'POST' });
   location.reload();
 }
 
 async function loadStatus() {
-  const res = await fetch('/api/status');
+  const res = await apiFetch('/api/status');
   if (res.status === 401) {
-    loginView.classList.remove('hidden');
-    appShell.classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    $('appShell').classList.add('hidden');
     return;
   }
-  loginView.classList.add('hidden');
-  appShell.classList.remove('hidden');
+  $('loginView').classList.add('hidden');
+  $('appShell').classList.remove('hidden');
   stateData = await res.json();
   renderAll();
 }
@@ -415,24 +431,24 @@ async function loadStatus() {
 function renderAll() {
   const { xray, inbounds, settings, totalClients, memMB } = stateData;
   document.documentElement.dir = (settings.language || 'ar') === 'ar' ? 'rtl' : 'ltr';
-  stXray.innerHTML = xray.running ? '<span class="pill pill-green">RUNNING</span>' : '<span class="pill pill-red">STOPPED</span>';
-  stClients.textContent = totalClients;
-  stInbounds.textContent = (inbounds || []).length;
-  stMem.textContent = `${memMB} MB`;
+  $('stXray').innerHTML = xray.running ? '<span class="pill pill-green">RUNNING</span>' : '<span class="pill pill-red">STOPPED</span>';
+  $('stClients').textContent = totalClients;
+  $('stInbounds').textContent = (inbounds || []).length;
+  $('stMem').textContent = `${memMB} MB`;
 
   let active = 0, disabled = 0;
   (inbounds || []).forEach(inb => (inb.clients || []).forEach(c => c.enable ? active++ : disabled++));
-  stActive.textContent = active;
-  stDisabled.textContent = disabled;
+  $('stActive').textContent = active;
+  $('stDisabled').textContent = disabled;
 
-  if (!setHost.value && settings.serverHost) setHost.value = settings.serverHost;
+  if (!$('setHost').value && settings.serverHost) $('setHost').value = settings.serverHost;
   renderClients();
   renderInbounds();
-  logsBox.innerHTML = (xray.logs || []).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
+  $('logsBox').innerHTML = (xray.logs || []).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
 }
 
 function renderClients() {
-  const q = (clientSearch.value || '').toLowerCase();
+  const q = ($('clientSearch').value || '').toLowerCase();
   const rows = [];
   (stateData?.inbounds || []).forEach(inb => {
     (inb.clients || []).forEach(c => {
@@ -455,11 +471,11 @@ function renderClients() {
       </tr>`);
     });
   });
-  clientsBody.innerHTML = rows.join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px">لا يوجد مشتركين بعد</td></tr>';
+  $('clientsBody').innerHTML = rows.join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px">لا يوجد مشتركين بعد</td></tr>';
 }
 
 function renderInbounds() {
-  inboundsBody.innerHTML = (stateData?.inbounds || []).map(inb => `<tr>
+  $('inboundsBody').innerHTML = (stateData?.inbounds || []).map(inb => `<tr>
     <td><label class="switch"><input type="checkbox" ${inb.enable ? 'checked' : ''} onchange="toggleInb('${inb.id}')"><span class="slider"></span></label></td>
     <td><strong>${esc(inb.remark || inb.tag)}</strong></td>
     <td>${inb.port}</td>
@@ -474,14 +490,14 @@ function renderInbounds() {
 }
 
 function openInboundModal() {
-  inboundModal.classList.remove('hidden');
-  if (!mPriv.value) genReality();
-  if (!mClientUUID.value) genUUIDField();
+  $('inboundModal').classList.remove('hidden');
+  if (!$('mPriv').value) genReality();
+  if (!$('mClientUUID').value) genUUIDField();
 }
-function closeInboundModal() { inboundModal.classList.add('hidden'); }
+function closeInboundModal() { $('inboundModal').classList.add('hidden'); }
 
 function switchModalTab(name, btn) {
-  ['basic','proto','stream','sec','sniff','json'].forEach(t => document.getElementById('mtab-'+t).classList.toggle('hidden', t !== name));
+  ['basic','proto','stream','sec','sniff','json'].forEach(t => $('mtab-'+t).classList.toggle('hidden', t !== name));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   if (name === 'json') updateJsonPreview();
@@ -491,56 +507,56 @@ function setSec(sec, btn) {
   curSec = sec;
   document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  realityBox.classList.toggle('hidden', sec !== 'reality');
+  $('realityBox').classList.toggle('hidden', sec !== 'reality');
 }
 
 async function genReality() {
-  const res = await fetch('/api/gen-reality');
+  const res = await apiFetch('/api/gen-reality');
   const d = await res.json();
-  mPub.value = d.publicKey;
-  mPriv.value = d.privateKey;
-  mSid.value = d.shortId;
-  if (!mClientUUID.value) mClientUUID.value = d.uuid;
+  $('mPub').value = d.publicKey;
+  $('mPriv').value = d.privateKey;
+  $('mSid').value = d.shortId;
+  if (!$('mClientUUID').value) $('mClientUUID').value = d.uuid;
 }
 async function genUUIDField() {
-  const res = await fetch('/api/gen-reality');
+  const res = await apiFetch('/api/gen-reality');
   const d = await res.json();
-  mClientUUID.value = d.uuid;
+  $('mClientUUID').value = d.uuid;
 }
-function clearReality() { mPub.value = ''; mPriv.value = ''; mSid.value = ''; }
+function clearReality() { $('mPub').value = ''; $('mPriv').value = ''; $('mSid').value = ''; }
 
 function buildInboundPayload() {
   return {
-    remark: mRemark.value || 'Spy-Node',
-    tag: mTag.value || '',
-    listen: mListen.value || '',
-    port: parseInt(mPort.value || '8443', 10),
-    protocol: mProto.value,
-    network: mNet.value,
-    host: mHost.value,
-    path: mPath.value,
+    remark: $('mRemark').value || 'Spy-Node',
+    tag: $('mTag').value || '',
+    listen: $('mListen').value || '',
+    port: parseInt($('mPort').value || '8443', 10),
+    protocol: $('mProto').value,
+    network: $('mNet').value,
+    host: $('mHost').value,
+    path: $('mPath').value,
     security: curSec,
-    sniffingEnabled: mSniff.checked,
+    sniffingEnabled: $('mSniff').checked,
     reality: {
-      dest: mDest.value || 'www.google.com:443',
-      serverNames: (mSni.value || 'www.google.com').split(',').map(s => s.trim()).filter(Boolean),
-      privateKey: mPriv.value,
-      publicKey: mPub.value,
-      shortIds: [mSid.value || ''],
-      fingerprint: mFp.value
+      dest: $('mDest').value || 'www.google.com:443',
+      serverNames: ($('mSni').value || 'www.google.com').split(',').map(s => s.trim()).filter(Boolean),
+      privateKey: $('mPriv').value,
+      publicKey: $('mPub').value,
+      shortIds: [$('mSid').value || ''],
+      fingerprint: $('mFp').value
     },
     clients: [{
-      id: mClientUUID.value || undefined,
-      email: mClientEmail.value || 'user1',
-      flow: mProto.value === 'vless' && curSec === 'reality' ? mFlow.value : '',
+      id: $('mClientUUID').value || undefined,
+      email: $('mClientEmail').value || 'user1',
+      flow: $('mProto').value === 'vless' && curSec === 'reality' ? $('mFlow').value : '',
       enable: true
     }]
   };
 }
-function updateJsonPreview() { jsonPreview.textContent = JSON.stringify(buildInboundPayload(), null, 2); }
+function updateJsonPreview() { $('jsonPreview').textContent = JSON.stringify(buildInboundPayload(), null, 2); }
 
 async function submitInbound() {
-  const res = await fetch('/api/inbounds', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(buildInboundPayload()) });
+  const res = await apiFetch('/api/inbounds', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(buildInboundPayload()) });
   if (!res.ok) alert(await res.text());
   closeInboundModal();
   loadStatus();
@@ -549,33 +565,33 @@ async function submitInbound() {
 function openAddClientModal() {
   const list = stateData?.inbounds || [];
   if (list.length === 0) { alert('أضف مدخلاً أولاً'); openInboundModal(); return; }
-  cInboundSel.innerHTML = list.map(i => `<option value="${i.id}">${esc(i.remark || i.tag)} (${i.port})</option>`).join('');
-  cEmail.value = 'user_' + Math.floor(Math.random() * 900 + 100);
-  clientModal.classList.remove('hidden');
+  $('cInboundSel').innerHTML = list.map(i => `<option value="${i.id}">${esc(i.remark || i.tag)} (${i.port})</option>`).join('');
+  $('cEmail').value = 'user_' + Math.floor(Math.random() * 900 + 100);
+  $('clientModal').classList.remove('hidden');
 }
 
 async function submitClient() {
-  await fetch('/api/clients/add', {
+  await apiFetch('/api/clients/add', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ inboundId: cInboundSel.value, email: cEmail.value, totalGB: parseInt(cGB.value||'0',10), days: parseInt(cDays.value||'30',10) })
+    body: JSON.stringify({ inboundId: $('cInboundSel').value, email: $('cEmail').value, totalGB: parseInt($('cGB').value||'0',10), days: parseInt($('cDays').value||'30',10) })
   });
-  clientModal.classList.add('hidden');
+  $('clientModal').classList.add('hidden');
   loadStatus();
 }
 
-async function toggleClient(inbId, cid) { await fetch(`/api/clients/toggle?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); }
-async function delClient(inbId, cid) { if (confirm('حذف المشترك؟')) { await fetch(`/api/clients/delete?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); } }
-async function toggleInb(id) { await fetch('/api/inbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
-async function delInb(id) { if (confirm('حذف المدخل؟')) { await fetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); } }
-async function restartXray() { await fetch('/api/xray/restart', { method: 'POST' }); loadStatus(); }
+async function toggleClient(inbId, cid) { await apiFetch(`/api/clients/toggle?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); }
+async function delClient(inbId, cid) { if (confirm('حذف المشترك؟')) { await apiFetch(`/api/clients/delete?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); } }
+async function toggleInb(id) { await apiFetch('/api/inbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
+async function delInb(id) { if (confirm('حذف المدخل؟')) { await apiFetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); } }
+async function restartXray() { await apiFetch('/api/xray/restart', { method: 'POST' }); loadStatus(); }
 async function saveSettings() {
-  await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverHost: setHost.value, username: setUser.value, newPassword: setPass.value }) });
+  await apiFetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverHost: $('setHost').value, username: $('setUser').value, newPassword: $('setPass').value }) });
   alert('تم حفظ الإعدادات');
   loadStatus();
 }
 async function toggleLang() {
   const next = (stateData.settings.language === 'ar') ? 'en' : 'ar';
-  await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ language: next }) });
+  await apiFetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ language: next }) });
   loadStatus();
 }
 function copyText(txt) {
@@ -585,7 +601,7 @@ function copyText(txt) {
   } else { fallbackCopy(txt); }
 }
 function fallbackCopy(txt) {
-  const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0'; ta.style.opacity = '0';
   document.body.appendChild(ta); ta.focus(); ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
   document.body.removeChild(ta);
@@ -594,7 +610,7 @@ function fallbackCopy(txt) {
 function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 loadStatus();
-setInterval(() => { if (!appShell.classList.contains('hidden')) loadStatus(); }, 4000);
+setInterval(() => { if (!$('appShell').classList.contains('hidden')) loadStatus(); }, 4000);
 </script>
 </body>
 </html>

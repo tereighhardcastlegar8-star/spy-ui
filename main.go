@@ -66,11 +66,21 @@ func main() {
 
 	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			cookie, err := r.Cookie("spyui_session")
-			if err != nil || !verifySession(store.Snapshot().Settings.SessionSecret, cookie.Value) {
+			secret := store.Snapshot().Settings.SessionSecret
+			authed := false
+			if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+				authed = verifySession(secret, strings.TrimPrefix(auth, "Bearer "))
+			}
+			if !authed {
+				if cookie, err := r.Cookie("spyui_session"); err == nil {
+					authed = verifySession(secret, cookie.Value)
+				}
+			}
+			if !authed {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
+			w.Header().Set("Cache-Control", "no-store")
 			next(w, r)
 		}
 	}
@@ -78,6 +88,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(dashboardHTML)
 	})
 
@@ -92,14 +103,16 @@ func main() {
 			http.Error(w, "Invalid username or password", http.StatusUnauthorized)
 			return
 		}
+		token := signSession(s.SessionSecret, s.Username)
 		http.SetCookie(w, &http.Cookie{
 			Name:     "spyui_session",
-			Value:    signSession(s.SessionSecret, s.Username),
+			Value:    token,
 			Path:     "/",
 			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
 			MaxAge:   86400 * 7,
 		})
-		writeJSON(w, map[string]any{"ok": true})
+		writeJSON(w, map[string]any{"ok": true, "token": token})
 	})
 
 	mux.HandleFunc("/api/logout", func(w http.ResponseWriter, r *http.Request) {
