@@ -77,7 +77,7 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 					"id":    c.ID,
 					"email": c.Email,
 				}
-				if c.Flow != "" {
+				if c.Flow != "" && (strings.EqualFold(inb.Network, "tcp") || inb.Network == "") {
 					entry["flow"] = c.Flow
 				}
 				cl = append(cl, entry)
@@ -271,6 +271,7 @@ func BuildClientShareURI(inb InboundConfig, c ClientConfig, host string) string 
 	switch strings.ToLower(inb.Protocol) {
 	case "vless":
 		q := url.Values{}
+		q.Set("encryption", "none")
 		q.Set("type", netType)
 		q.Set("security", sec)
 		if inb.Path != "" {
@@ -279,11 +280,11 @@ func BuildClientShareURI(inb InboundConfig, c ClientConfig, host string) string 
 		if inb.Host != "" {
 			q.Set("host", inb.Host)
 		}
-		if c.Flow != "" {
+		if c.Flow != "" && netType == "tcp" {
 			q.Set("flow", c.Flow)
 		}
 		if sec == "reality" {
-			sni := "www.google.com"
+			sni := "www.cloudflare.com"
 			if len(inb.Reality.ServerNames) > 0 {
 				sni = inb.Reality.ServerNames[0]
 			}
@@ -291,8 +292,12 @@ func BuildClientShareURI(inb InboundConfig, c ClientConfig, host string) string 
 			if len(inb.Reality.ShortIDs) > 0 {
 				sid = inb.Reality.ShortIDs[0]
 			}
+			fp := inb.Reality.Fingerprint
+			if fp == "" {
+				fp = "chrome"
+			}
 			q.Set("sni", sni)
-			q.Set("fp", "chrome")
+			q.Set("fp", fp)
 			q.Set("pbk", inb.Reality.PublicKey)
 			q.Set("sid", sid)
 		} else if sec == "tls" && inb.TLS.ServerName != "" {

@@ -46,6 +46,12 @@ EOF
 systemctl daemon-reload
 systemctl enable --now spy-ui
 
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow 2053/tcp >/dev/null 2>&1 || true
+  ufw allow 443/tcp >/dev/null 2>&1 || true
+  ufw allow 8443/tcp >/dev/null 2>&1 || true
+fi
+
 IP=$(curl -s4 ifconfig.me || hostname -I | awk '{print $1}')
 echo ""
 echo "=========================================="
