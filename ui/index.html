@@ -3,136 +3,385 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Spy-UI • Stable Xray Panel</title>
+<title>SPY-UI • Xray Panel</title>
 <style>
   :root {
-    --bg: #0A0E17; --surface: #121826; --card: #182234; --border: #26334D;
-    --cyan: #00E5FF; --emerald: #00E676; --amber: #FFB300; --red: #FF5252;
-    --text: #F1F5F9; --muted: #94A3B8;
+    --bg: #14181F;
+    --sidebar: #181C24;
+    --card: #1E232D;
+    --card2: #242A36;
+    --border: #2E3543;
+    --blue: #1677FF;
+    --blue-soft: rgba(22, 119, 255, 0.16);
+    --green: #52C41A;
+    --green-soft: rgba(82, 196, 26, 0.15);
+    --amber: #FAAD14;
+    --red: #FF4D4F;
+    --text: #E6EDF3;
+    --muted: #8B949E;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
-  body { background: var(--bg); color: var(--text); min-height: 100vh; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; background: var(--surface); border-bottom: 1px solid var(--border); }
-  .brand { font-size: 20px; font-weight: 800; color: var(--cyan); letter-spacing: 2px; }
-  .container { max-width: 1100px; margin: 22px auto; padding: 0 16px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-  .card h3 { color: var(--cyan); font-size: 13px; margin-bottom: 10px; }
-  .stat-val { font-size: 24px; font-weight: 800; }
-  .badge { display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; background: rgba(0,229,255,0.15); color: var(--cyan); }
-  .badge.ok { background: rgba(0,230,118,0.15); color: var(--emerald); }
-  .badge.err { background: rgba(255,82,82,0.15); color: var(--red); }
-  .btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 600; }
-  .btn-primary { background: var(--cyan); color: var(--bg); border-color: var(--cyan); }
-  .btn-danger { color: var(--red); border-color: rgba(255,82,82,0.4); }
-  input, select { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 9px 11px; border-radius: 9px; margin-bottom: 10px; font-size: 13px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; }
-  th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; }
+  /* Sidebar */
+  .sidebar {
+    width: 60px; background: var(--sidebar); border-inline-end: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 8px;
+    position: sticky; top: 0; height: 100vh; flex-shrink: 0;
+  }
+  .logo { font-weight: 900; font-size: 14px; color: var(--text); letter-spacing: 1px; margin-bottom: 12px; padding: 6px 8px; border-radius: 8px; background: var(--blue-soft); color: var(--blue); }
+  .side-btn {
+    width: 40px; height: 40px; border-radius: 10px; border: none; background: transparent;
+    color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; transition: 0.2s;
+  }
+  .side-btn:hover { background: var(--card2); color: var(--text); }
+  .side-btn.active { background: var(--blue-soft); color: var(--blue); }
+  .main { flex: 1; padding: 16px; overflow-x: hidden; max-width: 1280px; margin: 0 auto; width: 100%; }
+
+  /* Top Stats Bar */
+  .stats-bar {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 14px;
+  }
+  .stat-item { display: flex; flex-direction: column; gap: 4px; }
+  .stat-lbl { font-size: 11px; color: var(--muted); }
+  .stat-num { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot.green { background: var(--green); }
+  .dot.blue { background: var(--blue); }
+  .dot.red { background: var(--red); }
+  .dot.gray { background: var(--muted); }
+
+  /* Toolbar & Cards */
+  .panel-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .logs { background: var(--bg); border-radius: 10px; padding: 10px; font-family: monospace; font-size: 11px; max-height: 200px; overflow-y: auto; direction: ltr; text-align: left; color: var(--muted); }
-  .login-box { max-width: 360px; margin: 90px auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
-  .hidden { display: none; }
+  .btn {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 13px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600; transition: 0.15s;
+  }
+  .btn:hover { border-color: var(--blue); }
+  .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn-danger { background: rgba(255,77,79,0.12); border-color: rgba(255,77,79,0.4); color: var(--red); }
+  .btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+
+  input, select, textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+  .search-input { max-width: 280px; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: start; white-space: nowrap; }
+  th { color: var(--muted); font-size: 11px; font-weight: 600; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+
+  /* Badges & Pills */
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+  .pill-blue { background: var(--blue-soft); color: #69B1FF; }
+  .pill-green { background: var(--green-soft); color: var(--green); }
+  .pill-gray { background: rgba(139,148,158,0.15); color: var(--muted); }
+  .pill-red { background: rgba(255,77,79,0.15); color: var(--red); }
+
+  /* Toggle Switch */
+  .switch { position: relative; display: inline-block; width: 34px; height: 18px; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background: #3B4252; border-radius: 18px; transition: 0.2s; }
+  .slider:before { content: ""; position: absolute; height: 14px; width: 14px; left: 2px; bottom: 2px; background: #fff; border-radius: 50%; transition: 0.2s; }
+  input:checked + .slider { background: var(--blue); }
+  input:checked + .slider:before { transform: translateX(16px); }
+
+  /* Modal (3x-ui Tabbed Style) */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.68); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 14px; }
+  .modal { background: var(--card); border: 1px solid var(--border); border-radius: 12px; width: 100%; max-width: 620px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .modal-tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; background: var(--sidebar); }
+  .tab-btn { background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted); padding: 10px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .tab-btn.active { color: var(--blue); border-bottom-color: var(--blue); }
+  .modal-body { padding: 16px 18px; overflow-y: auto; flex: 1; }
+  .form-row { display: grid; grid-template-columns: 140px 1fr; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .form-lbl { font-size: 12px; color: var(--muted); text-align: end; }
+  .seg-group { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+  .seg-btn { background: none; border: none; color: var(--muted); padding: 5px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+  .seg-btn.active { background: var(--blue); color: #fff; }
+  .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
+
+  .logs { background: #0D1117; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; max-height: 360px; overflow-y: auto; direction: ltr; text-align: left; color: var(--muted); line-height: 1.5; }
+  .login-wrap { margin: 90px auto; max-width: 360px; width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; }
+  .hidden { display: none !important; }
+  @media (max-width: 600px) {
+    .form-row { grid-template-columns: 1fr; gap: 4px; }
+    .form-lbl { text-align: start; }
+  }
 </style>
 </head>
 <body>
 
-<div id="loginView" class="login-box">
-  <div class="brand" style="text-align:center;margin-bottom:6px">SPY-UI PANEL</div>
-  <p style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:18px">Ultra-Stable Xray v26 Admin Panel</p>
-  <input id="loginUser" placeholder="Username (admin)" value="admin">
-  <input id="loginPass" type="password" placeholder="Password (admin)" value="admin">
-  <button class="btn btn-primary" style="width:100%" onclick="doLogin()">تسجيل الدخول / Login</button>
-  <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px"></div>
+<div id="loginView" class="login-wrap">
+  <div style="text-align:center;font-size:22px;font-weight:900;color:var(--blue);margin-bottom:4px">SPY-UI</div>
+  <div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:18px">3X-UI Style • Stable Xray v26</div>
+  <input id="loginUser" placeholder="Username" value="admin" style="margin-bottom:10px">
+  <input id="loginPass" type="password" placeholder="Password" value="admin" style="margin-bottom:14px">
+  <button class="btn btn-primary" style="width:100%;padding:10px" onclick="doLogin()">تسجيل الدخول / Login</button>
+  <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px;text-align:center"></div>
 </div>
 
-<div id="appView" class="hidden">
-  <div class="topbar">
-    <div class="brand">SPY-UI <span style="font-size:11px;color:var(--muted)">Xray v26</span></div>
-    <div class="row">
-      <button class="btn" onclick="restartXray()">إعادة تشغيل Xray</button>
-      <button class="btn" onclick="toggleLang()">EN / عربي</button>
-      <button class="btn btn-danger" onclick="doLogout()">خروج</button>
+<div id="appShell" class="hidden" style="display:flex;width:100%">
+  <aside class="sidebar">
+    <div class="logo">3X</div>
+    <button class="side-btn active" id="nav-clients" title="المشتركين / Clients" onclick="switchPage('clients')">👥</button>
+    <button class="side-btn" id="nav-inbounds" title="المداخل / Inbounds" onclick="switchPage('inbounds')">🔌</button>
+    <button class="side-btn" id="nav-settings" title="الإعدادات / Settings" onclick="switchPage('settings')">⚙️</button>
+    <button class="side-btn" id="nav-logs" title="السجلات / Logs" onclick="switchPage('logs')">📜</button>
+    <div style="flex:1"></div>
+    <button class="side-btn" title="إعادة تشغيل Xray" onclick="restartXray()">🔄</button>
+    <button class="side-btn" title="اللغة / Language" onclick="toggleLang()">🌐</button>
+    <button class="side-btn" title="خروج" onclick="doLogout()" style="color:var(--red)">🚪</button>
+  </aside>
+
+  <main class="main">
+    <!-- Top Stats Bar -->
+    <div class="stats-bar">
+      <div class="stat-item">
+        <span class="stat-lbl">حالة Xray</span>
+        <span class="stat-num" id="stXray">--</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-lbl">المشتركين</span>
+        <span class="stat-num" id="stClients">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-lbl">النشطون</span>
+        <span class="stat-num"><span class="dot green"></span><span id="stActive">0</span></span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-lbl">المعطّلون</span>
+        <span class="stat-num"><span class="dot gray"></span><span id="stDisabled">0</span></span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-lbl">المداخل</span>
+        <span class="stat-num"><span class="dot blue"></span><span id="stInbounds">0</span></span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-lbl">الذاكرة</span>
+        <span class="stat-num" id="stMem" style="font-size:15px">-- MB</span>
+      </div>
+    </div>
+
+    <!-- CLIENTS PAGE -->
+    <div id="page-clients">
+      <div class="panel-card">
+        <div class="toolbar">
+          <div class="row">
+            <button class="btn btn-primary" onclick="openAddClientModal()">+ إضافة مشتركين</button>
+            <button class="btn" onclick="openInboundModal()">+ إضافة مدخل</button>
+          </div>
+          <input class="search-input" id="clientSearch" placeholder="بحث بالاسم أو subId أو UUID..." oninput="renderClients()">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الإجراءات والتفعيل</th>
+                <th>المشترك (Client)</th>
+                <th>المدخل المرتبط</th>
+                <th>الانتهاء</th>
+                <th>الحالة</th>
+              </tr>
+            </thead>
+            <tbody id="clientsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- INBOUNDS PAGE -->
+    <div id="page-inbounds" class="hidden">
+      <div class="panel-card">
+        <div class="toolbar">
+          <button class="btn btn-primary" onclick="openInboundModal()">+ إضافة مدخل جديد</button>
+          <button class="btn" onclick="restartXray()">إعادة تشغيل Xray</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>تفعيل</th>
+                <th>الملاحظة (Remark)</th>
+                <th>المنفذ</th>
+                <th>البروتوكول / التدفق / الأمان</th>
+                <th>المشتركين</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="inboundsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS PAGE -->
+    <div id="page-settings" class="hidden">
+      <div class="panel-card" style="max-width:560px">
+        <h3 style="margin-bottom:14px;font-size:15px">إعدادات اللوحة والسيرفر</h3>
+        <div class="form-row"><span class="form-lbl">IP / Domain العام</span><input id="setHost" placeholder="مثال: 2.26.16.100"></div>
+        <div class="form-row"><span class="form-lbl">اسم المستخدم</span><input id="setUser" placeholder="admin"></div>
+        <div class="form-row"><span class="form-lbl">كلمة مرور جديدة</span><input id="setPass" type="password" placeholder="اتركه فارغاً لعدم التغيير"></div>
+        <div style="text-align:end"><button class="btn btn-primary" onclick="saveSettings()">حفظ التغييرات</button></div>
+      </div>
+    </div>
+
+    <!-- LOGS PAGE -->
+    <div id="page-logs" class="hidden">
+      <div class="panel-card">
+        <div class="toolbar">
+          <strong>سجل المراقب التلقائي و Xray</strong>
+          <button class="btn btn-sm" onclick="loadStatus()">تحديث</button>
+        </div>
+        <div class="logs" id="logsBox"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ADD INBOUND TABBED MODAL (3x-ui style) -->
+<div id="inboundModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <strong style="font-size:15px">إضافة مدخل جديد (Add Inbound)</strong>
+      <button class="btn btn-sm" onclick="closeInboundModal()">✕</button>
+    </div>
+    <div class="modal-tabs">
+      <button class="tab-btn active" onclick="switchModalTab('basic', this)">أساسي</button>
+      <button class="tab-btn" onclick="switchModalTab('proto', this)">البروتوكول</button>
+      <button class="tab-btn" onclick="switchModalTab('stream', this)">التدفق</button>
+      <button class="tab-btn" onclick="switchModalTab('sec', this)">الأمان</button>
+      <button class="tab-btn" onclick="switchModalTab('sniff', this)">Sniffing</button>
+      <button class="tab-btn" onclick="switchModalTab('json', this)">JSON متقدم</button>
+    </div>
+    <div class="modal-body">
+      <div id="mtab-basic">
+        <div class="form-row"><span class="form-lbl">الملاحظة (Remark)</span><input id="mRemark" value="Spy-Node"></div>
+        <div class="form-row"><span class="form-lbl">البروتوكول</span>
+          <select id="mProto" onchange="updateJsonPreview()">
+            <option value="vless">VLESS</option>
+            <option value="vmess">VMess</option>
+            <option value="trojan">Trojan</option>
+            <option value="shadowsocks">Shadowsocks</option>
+          </select>
+        </div>
+        <div class="form-row"><span class="form-lbl">الوسم (Tag)</span><input id="mTag" placeholder="تلقائي"></div>
+        <div class="form-row"><span class="form-lbl">عنوان الاستماع</span><input id="mListen" placeholder="اتركه فارغاً للاستماع على كل IPs"></div>
+        <div class="form-row"><span class="form-lbl">المنفذ (Port)</span><input id="mPort" type="number" value="8443"></div>
+      </div>
+
+      <div id="mtab-proto" class="hidden">
+        <div class="form-row"><span class="form-lbl">اسم المشترك الأول</span><input id="mClientEmail" value="user1"></div>
+        <div class="form-row"><span class="form-lbl">UUID / Password</span>
+          <div class="row" style="flex-wrap:nowrap"><input id="mClientUUID"><button class="btn btn-sm" onclick="genUUIDField()">↻</button></div>
+        </div>
+        <div class="form-row"><span class="form-lbl">Flow</span>
+          <select id="mFlow">
+            <option value="xtls-rprx-vision">xtls-rprx-vision</option>
+            <option value="">None</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="mtab-stream" class="hidden">
+        <div class="form-row"><span class="form-lbl">النقل (Transport)</span>
+          <select id="mNet">
+            <option value="tcp">TCP</option>
+            <option value="xhttp">XHTTP</option>
+            <option value="ws">WebSocket (WS)</option>
+            <option value="grpc">gRPC</option>
+            <option value="httpupgrade">HTTPUpgrade</option>
+          </select>
+        </div>
+        <div class="form-row"><span class="form-lbl">Host</span><input id="mHost" placeholder="مثال: aws.amazon.com"></div>
+        <div class="form-row"><span class="form-lbl">Path / ServiceName</span><input id="mPath" value="/"></div>
+      </div>
+
+      <div id="mtab-sec" class="hidden">
+        <div class="form-row"><span class="form-lbl">الأمان</span>
+          <div class="seg-group">
+            <button class="seg-btn" onclick="setSec('none', this)">None</button>
+            <button class="seg-btn" onclick="setSec('tls', this)">TLS</button>
+            <button class="seg-btn active" onclick="setSec('reality', this)">Reality</button>
+          </div>
+        </div>
+        <div id="realityBox">
+          <div class="form-row"><span class="form-lbl">uTLS Fingerprint</span>
+            <select id="mFp">
+              <option value="chrome">chrome</option>
+              <option value="firefox">firefox</option>
+              <option value="safari">safari</option>
+              <option value="ios">ios</option>
+            </select>
+          </div>
+          <div class="form-row"><span class="form-lbl">الهدف (Target)</span><input id="mDest" value="www.google.com:443"></div>
+          <div class="form-row"><span class="form-lbl">SNI</span><input id="mSni" value="www.google.com"></div>
+          <div class="form-row"><span class="form-lbl">Short IDs</span><input id="mSid"></div>
+          <div class="form-row"><span class="form-lbl">Public Key</span><input id="mPub"></div>
+          <div class="form-row"><span class="form-lbl">Private Key</span><input id="mPriv"></div>
+          <div class="form-row"><span></span>
+            <div class="row">
+              <button class="btn btn-primary btn-sm" onclick="genReality()">توليد مفاتيح Reality</button>
+              <button class="btn btn-danger btn-sm" onclick="clearReality()">مسح</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="mtab-sniff" class="hidden">
+        <div class="form-row"><span class="form-lbl">تفعيل Sniffing</span>
+          <label class="switch"><input type="checkbox" id="mSniff" checked><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div id="mtab-json" class="hidden">
+        <pre id="jsonPreview" class="logs" style="max-height:300px"></pre>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeInboundModal()">إغلاق</button>
+      <button class="btn btn-primary" onclick="submitInbound()">إنشاء وحفظ التغييرات</button>
     </div>
   </div>
+</div>
 
-  <div class="container">
-    <div class="grid">
-      <div class="card">
-        <h3>حالة النواة (Xray Core)</h3>
-        <div id="xrayState" class="stat-val">--</div>
-        <div id="xrayMeta" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
-      </div>
-      <div class="card">
-        <h3>المداخل والمشتركين</h3>
-        <div id="countsVal" class="stat-val">0 / 0</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:6px">Inbounds / Clients</div>
-      </div>
-      <div class="card">
-        <h3>النظام والذاكرة</h3>
-        <div id="memVal" class="stat-val">-- MB</div>
-        <div id="osMeta" style="font-size:11px;color:var(--muted);margin-top:6px"></div>
-      </div>
+<!-- ADD CLIENT MODAL -->
+<div id="clientModal" class="modal-backdrop hidden">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <strong>إضافة مشترك جديد</strong>
+      <button class="btn btn-sm" onclick="clientModal.classList.add('hidden')">✕</button>
     </div>
-
-    <div class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <h3 style="margin:0">إضافة مدخل جديد (Add Inbound)</h3>
-        <button class="btn" onclick="genReality()">توليد مفاتيح Reality تلقائياً</button>
-      </div>
-      <div class="grid" style="margin-bottom:0">
-        <input id="inRemark" placeholder="الاسم (مثلاً: Spy-Reality)">
-        <input id="inPort" type="number" placeholder="المنفذ (443)" value="443">
-        <select id="inProto">
-          <option value="vless">VLESS (Recommended)</option>
-          <option value="vmess">VMess</option>
-          <option value="trojan">Trojan</option>
-          <option value="shadowsocks">Shadowsocks</option>
-        </select>
-        <select id="inSec">
-          <option value="reality">Reality (Stealth)</option>
-          <option value="none">None</option>
-          <option value="tls">TLS</option>
-        </select>
-      </div>
-      <div class="grid" style="margin-bottom:0">
-        <input id="inDest" placeholder="Reality Target (www.google.com:443)" value="www.google.com:443">
-        <input id="inPubKey" placeholder="Public Key (تلقائي)">
-        <input id="inPrivKey" placeholder="Private Key (تلقائي)">
-        <input id="inShortId" placeholder="Short ID">
-      </div>
-      <button class="btn btn-primary" onclick="createInbound()">إنشاء وتشغيل المدخل</button>
+    <div class="modal-body">
+      <div class="form-row"><span class="form-lbl">المدخل</span><select id="cInboundSel"></select></div>
+      <div class="form-row"><span class="form-lbl">اسم المشترك</span><input id="cEmail" placeholder="user_1"></div>
+      <div class="form-row"><span class="form-lbl">الحد (GB)</span><input id="cGB" type="number" value="0" placeholder="0 = غير محدود"></div>
+      <div class="form-row"><span class="form-lbl">المدة (أيام)</span><input id="cDays" type="number" value="30" placeholder="0 = دائم"></div>
     </div>
-
-    <div class="card">
-      <h3>المداخل النشطة (Inbounds & Clients)</h3>
-      <table>
-        <thead>
-          <tr><th>الاسم</th><th>البروتوكول</th><th>المنفذ</th><th>الحماية</th><th>المشتركين</th><th>إجراءات</th></tr>
-        </thead>
-        <tbody id="inboundsTable"></tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h3>إعدادات السيرفر واللوحة</h3>
-      <div class="grid" style="margin-bottom:0">
-        <input id="setHost" placeholder="IP أو الدومين العام للسيرفر (مثلاً 1.2.3.4)">
-        <input id="setUser" placeholder="اسم المستخدم الجديد">
-        <input id="setPass" type="password" placeholder="كلمة المرور الجديدة">
-      </div>
-      <button class="btn btn-primary" onclick="saveSettings()">حفظ الإعدادات</button>
-    </div>
-
-    <div class="card">
-      <h3>سجل المراقب التلقائي (Watchdog & Xray Logs)</h3>
-      <div class="logs" id="logsBox"></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="clientModal.classList.add('hidden')">إلغاء</button>
+      <button class="btn btn-primary" onclick="submitClient()">إضافة</button>
     </div>
   </div>
 </div>
 
 <script>
 let stateData = null;
+let curSec = 'reality';
+
+function switchPage(p) {
+  ['clients','inbounds','settings','logs'].forEach(x => {
+    document.getElementById('page-'+x).classList.toggle('hidden', x !== p);
+    document.getElementById('nav-'+x).classList.toggle('active', x === p);
+  });
+}
 
 async function doLogin() {
   const res = await fetch('/api/login', {
@@ -141,7 +390,7 @@ async function doLogin() {
   });
   if (!res.ok) { loginErr.textContent = 'بيانات الدخول غير صحيحة'; return; }
   loginView.classList.add('hidden');
-  appView.classList.remove('hidden');
+  appShell.classList.remove('hidden');
   loadStatus();
 }
 
@@ -154,153 +403,198 @@ async function loadStatus() {
   const res = await fetch('/api/status');
   if (res.status === 401) {
     loginView.classList.remove('hidden');
-    appView.classList.add('hidden');
+    appShell.classList.add('hidden');
     return;
   }
   loginView.classList.add('hidden');
-  appView.classList.remove('hidden');
+  appShell.classList.remove('hidden');
   stateData = await res.json();
-  render();
+  renderAll();
 }
 
-function render() {
-  const { xray, inbounds, settings, totalClients, memMB, os } = stateData;
-  const lang = settings.language || 'ar';
-  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+function renderAll() {
+  const { xray, inbounds, settings, totalClients, memMB } = stateData;
+  document.documentElement.dir = (settings.language || 'ar') === 'ar' ? 'rtl' : 'ltr';
+  stXray.innerHTML = xray.running ? '<span class="pill pill-green">RUNNING</span>' : '<span class="pill pill-red">STOPPED</span>';
+  stClients.textContent = totalClients;
+  stInbounds.textContent = (inbounds || []).length;
+  stMem.textContent = `${memMB} MB`;
 
-  xrayState.innerHTML = xray.running ? '<span class="badge ok">RUNNING</span>' : '<span class="badge err">STOPPED</span>';
-  xrayMeta.textContent = `Watchdog Restarts: ${xray.restarts} ${xray.lastError ? '• ' + xray.lastError : ''}`;
-  countsVal.textContent = `${(inbounds||[]).length} / ${totalClients}`;
-  memVal.textContent = `${memMB} MB`;
-  osMeta.textContent = os;
+  let active = 0, disabled = 0;
+  (inbounds || []).forEach(inb => (inb.clients || []).forEach(c => c.enable ? active++ : disabled++));
+  stActive.textContent = active;
+  stDisabled.textContent = disabled;
+
   if (!setHost.value && settings.serverHost) setHost.value = settings.serverHost;
+  renderClients();
+  renderInbounds();
+  logsBox.innerHTML = (xray.logs || []).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
+}
 
-  const host = settings.serverHost || location.hostname;
-  inboundsTable.innerHTML = (inbounds||[]).map(inb => {
-    const clientsHtml = (inb.clients||[]).map(c => {
+function renderClients() {
+  const q = (clientSearch.value || '').toLowerCase();
+  const rows = [];
+  (stateData?.inbounds || []).forEach(inb => {
+    (inb.clients || []).forEach(c => {
+      if (q && !c.email.toLowerCase().includes(q) && !c.subId.toLowerCase().includes(q) && !c.id.toLowerCase().includes(q)) return;
       const subUrl = `${location.origin}/sub/${c.subId}`;
-      const keyUri = c.shareUri || '';
-      return `<div style="margin-bottom:6px;display:flex;gap:4px;align-items:center;flex-wrap:wrap">
-        <span style="font-weight:600">${esc(c.email)}</span>
-        <button class="btn btn-primary" style="padding:2px 8px;font-size:10px" onclick='copyText(${JSON.stringify(keyUri)})'>نسخ المفتاح</button>
-        <button class="btn" style="padding:2px 8px;font-size:10px" onclick='copyText(${JSON.stringify(subUrl)})'>نسخ الاشتراك</button>
-      </div>`;
-    }).join('');
-    return `<tr>
-      <td><strong>${esc(inb.remark || inb.tag)}</strong></td>
-      <td><span class="badge">${esc(inb.protocol.toUpperCase())}</span></td>
-      <td>${inb.port}</td>
-      <td>${esc(inb.security)}</td>
-      <td>${clientsHtml}</td>
-      <td class="row">
-        <button class="btn" onclick="addClient('${inb.id}')">+ عميل</button>
-        <button class="btn" onclick="toggleInb('${inb.id}')">${inb.enable ? 'إيقاف' : 'تفعيل'}</button>
-        <button class="btn btn-danger" onclick="delInb('${inb.id}')">حذف</button>
-      </td>
-    </tr>`;
-  }).join('');
+      const expText = c.expiryTime > 0 ? new Date(c.expiryTime).toLocaleDateString() : '∞';
+      rows.push(`<tr>
+        <td>
+          <div class="row">
+            <button class="btn btn-primary btn-sm" onclick='copyText(${JSON.stringify(c.shareUri || "")})'>نسخ المفتاح</button>
+            <button class="btn btn-sm" onclick='copyText(${JSON.stringify(subUrl)})'>اشتراك</button>
+            <label class="switch"><input type="checkbox" ${c.enable ? 'checked' : ''} onchange="toggleClient('${inb.id}','${c.id}')"><span class="slider"></span></label>
+            <button class="btn btn-danger btn-sm" onclick="delClient('${inb.id}','${c.id}')">✕</button>
+          </div>
+        </td>
+        <td><strong>${esc(c.email)}</strong><div style="font-size:10px;color:var(--muted)">${esc(c.subId)}</div></td>
+        <td><span class="pill pill-blue">${esc(inb.remark || inb.tag)}</span></td>
+        <td><span class="pill pill-green">${expText}</span></td>
+        <td>${c.enable ? '<span class="pill pill-green">نشط</span>' : '<span class="pill pill-gray">معطّل</span>'}</td>
+      </tr>`);
+    });
+  });
+  clientsBody.innerHTML = rows.join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px">لا يوجد مشتركين بعد</td></tr>';
+}
 
-  logsBox.innerHTML = (xray.logs||[]).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
+function renderInbounds() {
+  inboundsBody.innerHTML = (stateData?.inbounds || []).map(inb => `<tr>
+    <td><label class="switch"><input type="checkbox" ${inb.enable ? 'checked' : ''} onchange="toggleInb('${inb.id}')"><span class="slider"></span></label></td>
+    <td><strong>${esc(inb.remark || inb.tag)}</strong></td>
+    <td>${inb.port}</td>
+    <td>
+      <span class="pill pill-blue">${esc(inb.protocol)}</span>
+      <span class="pill pill-green">${esc(inb.network || 'tcp')}</span>
+      <span class="pill pill-gray">${esc(inb.security || 'none')}</span>
+    </td>
+    <td>${(inb.clients || []).length}</td>
+    <td><button class="btn btn-danger btn-sm" onclick="delInb('${inb.id}')">حذف</button></td>
+  </tr>`).join('');
+}
+
+function openInboundModal() {
+  inboundModal.classList.remove('hidden');
+  if (!mPriv.value) genReality();
+  if (!mClientUUID.value) genUUIDField();
+}
+function closeInboundModal() { inboundModal.classList.add('hidden'); }
+
+function switchModalTab(name, btn) {
+  ['basic','proto','stream','sec','sniff','json'].forEach(t => document.getElementById('mtab-'+t).classList.toggle('hidden', t !== name));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === 'json') updateJsonPreview();
+}
+
+function setSec(sec, btn) {
+  curSec = sec;
+  document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  realityBox.classList.toggle('hidden', sec !== 'reality');
 }
 
 async function genReality() {
   const res = await fetch('/api/gen-reality');
   const d = await res.json();
-  inPubKey.value = d.publicKey;
-  inPrivKey.value = d.privateKey;
-  inShortId.value = d.shortId;
+  mPub.value = d.publicKey;
+  mPriv.value = d.privateKey;
+  mSid.value = d.shortId;
+  if (!mClientUUID.value) mClientUUID.value = d.uuid;
 }
+async function genUUIDField() {
+  const res = await fetch('/api/gen-reality');
+  const d = await res.json();
+  mClientUUID.value = d.uuid;
+}
+function clearReality() { mPub.value = ''; mPriv.value = ''; mSid.value = ''; }
 
-async function createInbound() {
-  if (inSec.value === 'reality' && !inPrivKey.value) await genReality();
-  const sni = (inDest.value || 'www.google.com:443').split(':')[0];
-  const payload = {
-    remark: inRemark.value || 'Spy-Node',
-    port: parseInt(inPort.value || '443', 10),
-    protocol: inProto.value,
-    network: 'tcp',
-    security: inSec.value,
+function buildInboundPayload() {
+  return {
+    remark: mRemark.value || 'Spy-Node',
+    tag: mTag.value || '',
+    listen: mListen.value || '',
+    port: parseInt(mPort.value || '8443', 10),
+    protocol: mProto.value,
+    network: mNet.value,
+    host: mHost.value,
+    path: mPath.value,
+    security: curSec,
+    sniffingEnabled: mSniff.checked,
     reality: {
-      dest: inDest.value || 'www.google.com:443',
-      serverNames: [sni],
-      privateKey: inPrivKey.value,
-      publicKey: inPubKey.value,
-      shortIds: [inShortId.value]
-    }
+      dest: mDest.value || 'www.google.com:443',
+      serverNames: (mSni.value || 'www.google.com').split(',').map(s => s.trim()).filter(Boolean),
+      privateKey: mPriv.value,
+      publicKey: mPub.value,
+      shortIds: [mSid.value || ''],
+      fingerprint: mFp.value
+    },
+    clients: [{
+      id: mClientUUID.value || undefined,
+      email: mClientEmail.value || 'user1',
+      flow: mProto.value === 'vless' && curSec === 'reality' ? mFlow.value : '',
+      enable: true
+    }]
   };
-  const res = await fetch('/api/inbounds', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+}
+function updateJsonPreview() { jsonPreview.textContent = JSON.stringify(buildInboundPayload(), null, 2); }
+
+async function submitInbound() {
+  const res = await fetch('/api/inbounds', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(buildInboundPayload()) });
   if (!res.ok) alert(await res.text());
+  closeInboundModal();
   loadStatus();
 }
 
-async function addClient(inboundId) {
-  const email = prompt('اسم المشترك (Client Name):', 'user_' + Math.floor(Math.random()*1000));
-  if (!email) return;
-  await fetch('/api/clients/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ inboundId, email, totalGB: 0, days: 30 }) });
-  loadStatus();
+function openAddClientModal() {
+  const list = stateData?.inbounds || [];
+  if (list.length === 0) { alert('أضف مدخلاً أولاً'); openInboundModal(); return; }
+  cInboundSel.innerHTML = list.map(i => `<option value="${i.id}">${esc(i.remark || i.tag)} (${i.port})</option>`).join('');
+  cEmail.value = 'user_' + Math.floor(Math.random() * 900 + 100);
+  clientModal.classList.remove('hidden');
 }
 
-async function toggleInb(id) {
-  await fetch('/api/inbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' });
-  loadStatus();
-}
-
-async function delInb(id) {
-  await fetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' });
-  loadStatus();
-}
-
-async function restartXray() {
-  await fetch('/api/xray/restart', { method: 'POST' });
-  loadStatus();
-}
-
-async function saveSettings() {
-  await fetch('/api/settings', {
+async function submitClient() {
+  await fetch('/api/clients/add', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ serverHost: setHost.value, username: setUser.value, newPassword: setPass.value })
+    body: JSON.stringify({ inboundId: cInboundSel.value, email: cEmail.value, totalGB: parseInt(cGB.value||'0',10), days: parseInt(cDays.value||'30',10) })
   });
+  clientModal.classList.add('hidden');
+  loadStatus();
+}
+
+async function toggleClient(inbId, cid) { await fetch(`/api/clients/toggle?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); }
+async function delClient(inbId, cid) { if (confirm('حذف المشترك؟')) { await fetch(`/api/clients/delete?inboundId=${inbId}&clientId=${cid}`, { method: 'POST' }); loadStatus(); } }
+async function toggleInb(id) { await fetch('/api/inbounds/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
+async function delInb(id) { if (confirm('حذف المدخل؟')) { await fetch('/api/inbounds?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); } }
+async function restartXray() { await fetch('/api/xray/restart', { method: 'POST' }); loadStatus(); }
+async function saveSettings() {
+  await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ serverHost: setHost.value, username: setUser.value, newPassword: setPass.value }) });
   alert('تم حفظ الإعدادات');
   loadStatus();
 }
-
 async function toggleLang() {
   const next = (stateData.settings.language === 'ar') ? 'en' : 'ar';
   await fetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ language: next }) });
   loadStatus();
 }
-
 function copyText(txt) {
   if (!txt) return;
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(txt).then(() => alert('تم النسخ:\n' + txt)).catch(() => fallbackCopy(txt));
-  } else {
-    fallbackCopy(txt);
-  }
+  } else { fallbackCopy(txt); }
 }
-
 function fallbackCopy(txt) {
-  const ta = document.createElement('textarea');
-  ta.value = txt;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (e) {}
+  const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
   document.body.removeChild(ta);
-  if (ok) {
-    alert('تم النسخ:\n' + txt);
-  } else {
-    prompt('انسخ النص التالي:', txt);
-  }
+  if (ok) alert('تم النسخ:\n' + txt); else prompt('انسخ النص التالي:', txt);
 }
-
 function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 loadStatus();
-setInterval(() => { if (!appView.classList.contains('hidden')) loadStatus(); }, 3000);
+setInterval(() => { if (!appShell.classList.contains('hidden')) loadStatus(); }, 4000);
 </script>
 </body>
 </html>

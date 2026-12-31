@@ -185,6 +185,15 @@ func main() {
 					Enabled: true,
 					SubID:   randomHex(6),
 				}}
+			} else {
+				for i := range inb.Clients {
+					if inb.Clients[i].ID == "" {
+						inb.Clients[i].ID = GenerateUUID()
+					}
+					if inb.Clients[i].SubID == "" {
+						inb.Clients[i].SubID = randomHex(6)
+					}
+				}
 			}
 			if err := store.Update(func(db *PanelDatabase) error {
 				db.Inbounds = append(db.Inbounds, inb)
@@ -258,6 +267,46 @@ func main() {
 						Enabled:  true,
 						SubID:    randomHex(6),
 					})
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/clients/toggle", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		inbID := r.URL.Query().Get("inboundId")
+		cid := r.URL.Query().Get("clientId")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Inbounds {
+				if db.Inbounds[i].ID == inbID {
+					for j := range db.Inbounds[i].Clients {
+						if db.Inbounds[i].Clients[j].ID == cid {
+							db.Inbounds[i].Clients[j].Enabled = !db.Inbounds[i].Clients[j].Enabled
+						}
+					}
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/clients/delete", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		inbID := r.URL.Query().Get("inboundId")
+		cid := r.URL.Query().Get("clientId")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.Inbounds {
+				if db.Inbounds[i].ID == inbID {
+					var kept []ClientConfig
+					for _, c := range db.Inbounds[i].Clients {
+						if c.ID != cid {
+							kept = append(kept, c)
+						}
+					}
+					db.Inbounds[i].Clients = kept
 				}
 			}
 			return nil

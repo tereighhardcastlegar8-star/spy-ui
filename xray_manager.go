@@ -158,6 +158,24 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 				grpc["serviceName"] = inb.Path
 			}
 			stream["grpcSettings"] = grpc
+		case "xhttp":
+			xh := map[string]any{}
+			if inb.Path != "" {
+				xh["path"] = inb.Path
+			}
+			if inb.Host != "" {
+				xh["host"] = inb.Host
+			}
+			stream["xhttpSettings"] = xh
+		case "httpupgrade":
+			hu := map[string]any{}
+			if inb.Path != "" {
+				hu["path"] = inb.Path
+			}
+			if inb.Host != "" {
+				hu["host"] = inb.Host
+			}
+			stream["httpupgradeSettings"] = hu
 		}
 
 		if sec == "reality" {
