@@ -231,6 +231,14 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 		})
 	}
 
+	inbounds = append(inbounds, map[string]any{
+		"tag":      "api",
+		"listen":   "127.0.0.1",
+		"port":     10085,
+		"protocol": "dokodemo-door",
+		"settings": map[string]any{"address": "127.0.0.1"},
+	})
+
 	var outbounds []any
 	defaultOutboundTag := "direct"
 	for _, ob := range db.Outbounds {
@@ -250,9 +258,46 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 	rules := []any{
 		map[string]any{
 			"type":        "field",
+			"inboundTag":  []string{"api"},
+			"outboundTag": "api",
+		},
+		map[string]any{
+			"type":        "field",
 			"outboundTag": "block",
 			"ip":          []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"},
 		},
+	}
+	if db.Settings.BlockTorrent {
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"outboundTag": "block",
+			"protocol":    []string{"bittorrent"},
+		})
+	}
+	if db.Settings.BlockAds {
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"outboundTag": "block",
+			"domain":      []string{"domain:doubleclick.net", "domain:googlesyndication.com", "domain:googleadservices.com", "domain:ads.facebook.com", "domain:adservice.google.com"},
+		})
+	}
+	for _, rr := range db.RoutingRules {
+		if !rr.Enabled || rr.OutboundTag == "" {
+			continue
+		}
+		ruleMap := map[string]any{
+			"type":        "field",
+			"outboundTag": rr.OutboundTag,
+		}
+		if len(rr.Domains) > 0 {
+			ruleMap["domain"] = rr.Domains
+		}
+		if len(rr.IPs) > 0 {
+			ruleMap["ip"] = rr.IPs
+		}
+		if len(rr.Domains) > 0 || len(rr.IPs) > 0 {
+			rules = append(rules, ruleMap)
+		}
 	}
 	if defaultOutboundTag != "direct" {
 		rules = append(rules, map[string]any{
@@ -263,11 +308,28 @@ func BuildXrayServerConfig(db PanelDatabase) (string, error) {
 	}
 
 	cfg := map[string]any{
-		"log":       map[string]any{"loglevel": "warning"},
+		"log":   map[string]any{"loglevel": "warning"},
+		"stats": map[string]any{},
+		"api": map[string]any{
+			"tag":      "api",
+			"services": []string{"StatsService"},
+		},
+		"policy": map[string]any{
+			"levels": map[string]any{
+				"0": map[string]any{
+					"statsUserUplink":   true,
+					"statsUserDownlink": true,
+				},
+			},
+			"system": map[string]any{
+				"statsInboundUplink":   true,
+				"statsInboundDownlink": true,
+			},
+		},
 		"inbounds":  inbounds,
 		"outbounds": outbounds,
 		"routing": map[string]any{
-			"domainStrategy": "AsIs",
+			"domainStrategy": "IPIfNonMatch",
 			"rules":          rules,
 		},
 	}
@@ -598,7 +660,58 @@ func (m *XrayManager) StartOrRestart() error {
 
 	m.addLog("INFO", "Xray server core started cleanly")
 	go m.watchProcess(cmd, stopCh)
+	go m.pollTrafficStats(stopCh)
 	return nil
+}
+
+func (m *XrayManager) pollTrafficStats(stopCh chan struct{}) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stopCh:
+			return
+		case <-ticker.C:
+			out, err := exec.Command(m.xrayPath, "api", "statsquery", "--server=127.0.0.1:10085", "-reset").Output()
+			if err != nil || len(out) == 0 {
+				continue
+			}
+			var parsed struct {
+				Stat []struct {
+					Name  string `json:"name"`
+					Value int64  `json:"value"`
+				} `json:"stat"`
+			}
+			if err := json.Unmarshal(out, &parsed); err != nil {
+				continue
+			}
+			upMap := map[string]int64{}
+			downMap := map[string]int64{}
+			for _, st := range parsed.Stat {
+				// user>>>email>>>traffic>>>uplink
+				parts := strings.Split(st.Name, ">>>")
+				if len(parts) == 4 && parts[0] == "user" && parts[2] == "traffic" {
+					if parts[3] == "uplink" {
+						upMap[parts[1]] += st.Value
+					} else if parts[3] == "downlink" {
+						downMap[parts[1]] += st.Value
+					}
+				}
+			}
+			if len(upMap) > 0 || len(downMap) > 0 {
+				_ = m.store.Update(func(db *PanelDatabase) error {
+					for i := range db.Inbounds {
+						for j := range db.Inbounds[i].Clients {
+							email := db.Inbounds[i].Clients[j].Email
+							db.Inbounds[i].Clients[j].UpBytes += upMap[email]
+							db.Inbounds[i].Clients[j].DownBytes += downMap[email]
+						}
+					}
+					return nil
+				})
+			}
+		}
+	}
 }
 
 func (m *XrayManager) watchProcess(cmd *exec.Cmd, stopCh chan struct{}) {

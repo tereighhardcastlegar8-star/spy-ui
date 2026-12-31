@@ -135,7 +135,8 @@
     <button class="side-btn active" id="nav-clients" title="المشتركين / Clients" onclick="switchPage('clients')">👥</button>
     <button class="side-btn" id="nav-inbounds" title="المداخل / Inbounds" onclick="switchPage('inbounds')">🔌</button>
     <button class="side-btn" id="nav-outbounds" title="المخارج / Outbounds" onclick="switchPage('outbounds')">📤</button>
-    <button class="side-btn" id="nav-settings" title="الإعدادات / Settings" onclick="switchPage('settings')">⚙️</button>
+    <button class="side-btn" id="nav-rules" title="التوجيه والحماية / Routing" onclick="switchPage('rules')">🛡️</button>
+    <button class="side-btn" id="nav-settings" title="الإعدادات والنسخ الاحتياطي" onclick="switchPage('settings')">⚙️</button>
     <button class="side-btn" id="nav-logs" title="السجلات / Logs" onclick="switchPage('logs')">📜</button>
     <div style="flex:1"></div>
     <button class="side-btn" title="إعادة تشغيل Xray" onclick="restartXray()">🔄</button>
@@ -151,24 +152,24 @@
         <span class="stat-num" id="stXray">--</span>
       </div>
       <div class="stat-item">
-        <span class="stat-lbl">المشتركين</span>
-        <span class="stat-num" id="stClients">0</span>
+        <span class="stat-lbl">المشتركين (نشط/الكل)</span>
+        <span class="stat-num"><span class="dot green"></span><span id="stActive">0</span>/<span id="stClients">0</span></span>
       </div>
       <div class="stat-item">
-        <span class="stat-lbl">النشطون</span>
-        <span class="stat-num"><span class="dot green"></span><span id="stActive">0</span></span>
+        <span class="stat-lbl">المعالج (CPU)</span>
+        <span class="stat-num" id="stCPU">0%</span>
       </div>
       <div class="stat-item">
-        <span class="stat-lbl">المعطّلون</span>
-        <span class="stat-num"><span class="dot gray"></span><span id="stDisabled">0</span></span>
+        <span class="stat-lbl">الرام (RAM)</span>
+        <span class="stat-num" id="stMem" style="font-size:14px">--</span>
       </div>
       <div class="stat-item">
-        <span class="stat-lbl">المداخل</span>
-        <span class="stat-num"><span class="dot blue"></span><span id="stInbounds">0</span></span>
+        <span class="stat-lbl">القرص (Disk)</span>
+        <span class="stat-num" id="stDisk">0%</span>
       </div>
       <div class="stat-item">
-        <span class="stat-lbl">الذاكرة</span>
-        <span class="stat-num" id="stMem" style="font-size:15px">-- MB</span>
+        <span class="stat-lbl">ترافيك السيرفر (↓/↑)</span>
+        <span class="stat-num" id="stNet" style="font-size:13px">--</span>
       </div>
     </div>
 
@@ -252,14 +253,48 @@
       </div>
     </div>
 
+    <!-- ROUTING RULES PAGE -->
+    <div id="page-rules" class="hidden">
+      <div class="panel-card">
+        <div class="toolbar">
+          <strong>الحماية وقواعد التوجيه الذكي (Smart Routing)</strong>
+          <div class="row">
+            <label class="row" style="font-size:12px"><input type="checkbox" id="chkAds" style="width:auto" onchange="saveProtection()"> حظر الإعلانات</label>
+            <label class="row" style="font-size:12px"><input type="checkbox" id="chkTorrent" style="width:auto" onchange="saveProtection()"> حظر التورنت</label>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          <input id="rRemark" placeholder="اسم القاعدة (مثلاً: Social Priority)" style="max-width:180px">
+          <input id="rDomains" placeholder="النطاقات (domain:youtube.com, domain:whatsapp.com)" style="flex:1;min-width:200px">
+          <select id="rOutTag" style="max-width:140px">
+            <option value="direct">direct (مباشر)</option>
+            <option value="block">block (حظر)</option>
+          </select>
+          <button class="btn btn-primary" onclick="addRule()">+ إضافة قاعدة</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>تفعيل</th><th>الاسم</th><th>النطاقات</th><th>المخرج</th><th>حذف</th></tr></thead>
+            <tbody id="rulesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- SETTINGS PAGE -->
     <div id="page-settings" class="hidden">
-      <div class="panel-card" style="max-width:560px">
+      <div class="panel-card" style="max-width:580px">
         <h3 style="margin-bottom:14px;font-size:15px">إعدادات اللوحة والسيرفر</h3>
         <div class="form-row"><span class="form-lbl">IP / Domain العام</span><input id="setHost" placeholder="مثال: 2.26.16.100"></div>
         <div class="form-row"><span class="form-lbl">اسم المستخدم</span><input id="setUser" placeholder="admin"></div>
         <div class="form-row"><span class="form-lbl">كلمة مرور جديدة</span><input id="setPass" type="password" placeholder="اتركه فارغاً لعدم التغيير"></div>
-        <div style="text-align:end"><button class="btn btn-primary" onclick="saveSettings()">حفظ التغييرات</button></div>
+        <div style="text-align:end;margin-bottom:16px"><button class="btn btn-primary" onclick="saveSettings()">حفظ التغييرات</button></div>
+        <hr style="border-color:var(--border);margin:14px 0">
+        <h3 style="margin-bottom:10px;font-size:14px">النسخ الاحتياطي والاستعادة (Backup & Restore)</h3>
+        <div class="row">
+          <button class="btn" onclick="downloadBackup()">⬇️ تنزيل نسخة احتياطية</button>
+          <label class="btn btn-primary" style="cursor:pointer">⬆️ استعادة من ملف JSON<input type="file" accept=".json" style="display:none" onchange="restoreBackup(this)"></label>
+        </div>
       </div>
     </div>
 
@@ -480,7 +515,7 @@ async function apiFetch(url, opts = {}) {
 }
 
 function switchPage(p) {
-  ['clients','inbounds','outbounds','settings','logs'].forEach(x => {
+  ['clients','inbounds','outbounds','rules','settings','logs'].forEach(x => {
     $('page-'+x).classList.toggle('hidden', x !== p);
     $('nav-'+x).classList.toggle('active', x === p);
   });
@@ -522,24 +557,77 @@ async function loadStatus() {
   renderAll();
 }
 
+function fmtBytes(b) {
+  if (!b || b <= 0) return '0 B';
+  const k = 1024, u = ['B','KB','MB','GB','TB'];
+  const i = Math.min(Math.floor(Math.log(b)/Math.log(k)), 4);
+  return (b / Math.pow(k, i)).toFixed(1) + ' ' + u[i];
+}
+
 function renderAll() {
-  const { xray, inbounds, settings, totalClients, memMB } = stateData;
+  const { xray, inbounds, outbounds, routingRules, telemetry, settings, totalClients } = stateData;
   document.documentElement.dir = (settings.language || 'ar') === 'ar' ? 'rtl' : 'ltr';
   $('stXray').innerHTML = xray.running ? '<span class="pill pill-green">RUNNING</span>' : '<span class="pill pill-red">STOPPED</span>';
   $('stClients').textContent = totalClients;
-  $('stInbounds').textContent = (inbounds || []).length;
-  $('stMem').textContent = `${memMB} MB`;
+  if (telemetry) {
+    $('stCPU').textContent = (telemetry.cpuPercent || 0).toFixed(1) + '%';
+    $('stMem').textContent = `${Math.round(telemetry.memUsedMB)}/${Math.round(telemetry.memTotalMB)} MB`;
+    $('stDisk').textContent = (telemetry.diskPercent || 0).toFixed(0) + '%';
+    $('stNet').textContent = `${fmtBytes(telemetry.netRxBytes)} / ${fmtBytes(telemetry.netTxBytes)}`;
+  }
 
-  let active = 0, disabled = 0;
-  (inbounds || []).forEach(inb => (inb.clients || []).forEach(c => c.enable ? active++ : disabled++));
+  let active = 0;
+  (inbounds || []).forEach(inb => (inb.clients || []).forEach(c => { if (c.enable) active++; }));
   $('stActive').textContent = active;
-  $('stDisabled').textContent = disabled;
+  $('chkAds').checked = !!settings.blockAds;
+  $('chkTorrent').checked = !!settings.blockTorrent;
+
+  const opts = ['<option value="direct">direct (مباشر)</option>','<option value="block">block (حظر)</option>'];
+  (outbounds || []).forEach(o => opts.push(`<option value="${esc(o.tag)}">${esc(o.tag)}</option>`));
+  $('rOutTag').innerHTML = opts.join('');
 
   if (!$('setHost').value && settings.serverHost) $('setHost').value = settings.serverHost;
   renderClients();
   renderInbounds();
   renderOutbounds();
+  renderRules();
   $('logsBox').innerHTML = (xray.logs || []).slice().reverse().map(l => `<div>[${esc(l.time)}] ${esc(l.level)}: ${esc(l.message)}</div>`).join('');
+}
+
+function renderRules() {
+  $('rulesBody').innerHTML = (stateData?.routingRules || []).map(r => `<tr>
+    <td><label class="switch"><input type="checkbox" ${r.enable ? 'checked' : ''} onchange="toggleRule('${r.id}')"><span class="slider"></span></label></td>
+    <td><strong>${esc(r.remark)}</strong></td>
+    <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc((r.domains||[]).join(', '))}</td>
+    <td><span class="pill pill-blue">${esc(r.outboundTag)}</span></td>
+    <td><button class="btn btn-danger btn-sm" onclick="delRule('${r.id}')">✕</button></td>
+  </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px">لا توجد قواعد مخصصة</td></tr>';
+}
+
+async function addRule() {
+  const domains = ($('rDomains').value || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!domains.length) return;
+  await apiFetch('/api/rules', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ remark: $('rRemark').value || 'Rule', domains, outboundTag: $('rOutTag').value }) });
+  $('rRemark').value = ''; $('rDomains').value = '';
+  loadStatus();
+}
+async function toggleRule(id) { await apiFetch('/api/rules/toggle?id=' + encodeURIComponent(id), { method: 'POST' }); loadStatus(); }
+async function delRule(id) { await apiFetch('/api/rules?id=' + encodeURIComponent(id), { method: 'DELETE' }); loadStatus(); }
+async function saveProtection() {
+  await apiFetch('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ blockAds: $('chkAds').checked, blockTorrent: $('chkTorrent').checked }) });
+  loadStatus();
+}
+async function downloadBackup() {
+  const res = await apiFetch('/api/backup');
+  const blob = await res.blob();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'spy-ui-backup.json'; a.click();
+}
+async function restoreBackup(input) {
+  const file = input.files[0]; if (!file) return;
+  const txt = await file.text();
+  const res = await apiFetch('/api/restore', { method: 'POST', headers: {'Content-Type':'application/json'}, body: txt });
+  if (res.ok) alert('تمت الاستعادة بنجاح'); else alert('ملف غير صالح');
+  loadStatus();
 }
 
 function renderOutbounds() {
@@ -629,6 +717,8 @@ function renderClients() {
       if (q && !c.email.toLowerCase().includes(q) && !c.subId.toLowerCase().includes(q) && !c.id.toLowerCase().includes(q)) return;
       const subUrl = `${location.origin}/sub/${c.subId}`;
       const expText = c.expiryTime > 0 ? new Date(c.expiryTime).toLocaleDateString() : '∞';
+      const usedStr = fmtBytes((c.upBytes || 0) + (c.downBytes || 0));
+      const limitStr = c.totalGB > 0 ? `${c.totalGB} GB` : '∞';
       rows.push(`<tr>
         <td>
           <div class="row">
@@ -638,7 +728,7 @@ function renderClients() {
             <button class="btn btn-danger btn-sm" onclick="delClient('${inb.id}','${c.id}')">✕</button>
           </div>
         </td>
-        <td><strong>${esc(c.email)}</strong><div style="font-size:10px;color:var(--muted)">${esc(c.subId)}</div></td>
+        <td><strong>${esc(c.email)}</strong><div style="font-size:10px;color:var(--muted)">${esc(c.subId)} • ${usedStr} / ${limitStr}</div></td>
         <td><span class="pill pill-blue">${esc(inb.remark || inb.tag)}</span></td>
         <td><span class="pill pill-green">${expText}</span></td>
         <td>${c.enable ? '<span class="pill pill-green">نشط</span>' : '<span class="pill pill-gray">معطّل</span>'}</td>

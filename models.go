@@ -71,6 +71,15 @@ type OutboundConfig struct {
 	LatencyMs   *int64 `json:"latencyMs,omitempty"`
 }
 
+type RoutingRule struct {
+	ID          string   `json:"id"`
+	Remark      string   `json:"remark"`
+	Domains     []string `json:"domains"`
+	IPs         []string `json:"ips"`
+	OutboundTag string   `json:"outboundTag"`
+	Enabled     bool     `json:"enable"`
+}
+
 type PanelSettings struct {
 	ListenPort    int    `json:"listenPort"`
 	Username      string `json:"username"`
@@ -78,12 +87,15 @@ type PanelSettings struct {
 	SessionSecret string `json:"sessionSecret"`
 	ServerHost    string `json:"serverHost"`
 	Language      string `json:"language"`
+	BlockAds      bool   `json:"blockAds"`
+	BlockTorrent  bool   `json:"blockTorrent"`
 }
 
 type PanelDatabase struct {
-	Settings  PanelSettings    `json:"settings"`
-	Inbounds  []InboundConfig  `json:"inbounds"`
-	Outbounds []OutboundConfig `json:"outbounds"`
+	Settings     PanelSettings    `json:"settings"`
+	Inbounds     []InboundConfig  `json:"inbounds"`
+	Outbounds    []OutboundConfig `json:"outbounds"`
+	RoutingRules []RoutingRule    `json:"routingRules"`
 }
 
 type PanelLog struct {

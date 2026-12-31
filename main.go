@@ -157,7 +157,16 @@ func main() {
 			"xray":         mgr.Status(),
 			"inbounds":     inbViews,
 			"outbounds":    db.Outbounds,
-			"settings":     map[string]any{"listenPort": db.Settings.ListenPort, "username": db.Settings.Username, "serverHost": db.Settings.ServerHost, "language": db.Settings.Language},
+			"routingRules": db.RoutingRules,
+			"telemetry":    ReadSystemTelemetry(),
+			"settings": map[string]any{
+				"listenPort":   db.Settings.ListenPort,
+				"username":     db.Settings.Username,
+				"serverHost":   db.Settings.ServerHost,
+				"language":     db.Settings.Language,
+				"blockAds":     db.Settings.BlockAds,
+				"blockTorrent": db.Settings.BlockTorrent,
+			},
 			"totalClients": totalClients,
 			"memMB":        fmt.Sprintf("%.1f", float64(mem.Alloc)/1024.0/1024.0),
 			"os":           runtime.GOOS + "/" + runtime.GOARCH,
@@ -425,14 +434,88 @@ func main() {
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 
+	mux.HandleFunc("/api/rules", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			var rr RoutingRule
+			if err := json.NewDecoder(r.Body).Decode(&rr); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			rr.ID = randomHex(8)
+			rr.Enabled = true
+			_ = store.Update(func(db *PanelDatabase) error {
+				db.RoutingRules = append(db.RoutingRules, rr)
+				return nil
+			})
+			_ = mgr.StartOrRestart()
+			writeJSON(w, rr)
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			_ = store.Update(func(db *PanelDatabase) error {
+				var kept []RoutingRule
+				for _, x := range db.RoutingRules {
+					if x.ID != id {
+						kept = append(kept, x)
+					}
+				}
+				db.RoutingRules = kept
+				return nil
+			})
+			_ = mgr.StartOrRestart()
+			writeJSON(w, map[string]any{"ok": true})
+		}
+	}))
+
+	mux.HandleFunc("/api/rules/toggle", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		_ = store.Update(func(db *PanelDatabase) error {
+			for i := range db.RoutingRules {
+				if db.RoutingRules[i].ID == id {
+					db.RoutingRules[i].Enabled = !db.RoutingRules[i].Enabled
+				}
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/backup", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", "attachment; filename=spy-ui-backup.json")
+		writeJSON(w, store.Snapshot())
+	}))
+
+	mux.HandleFunc("/api/restore", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		var restored PanelDatabase
+		if err := json.NewDecoder(r.Body).Decode(&restored); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = store.Update(func(db *PanelDatabase) error {
+			db.Inbounds = restored.Inbounds
+			db.Outbounds = restored.Outbounds
+			db.RoutingRules = restored.RoutingRules
+			if restored.Settings.ServerHost != "" {
+				db.Settings.ServerHost = restored.Settings.ServerHost
+			}
+			return nil
+		})
+		_ = mgr.StartOrRestart()
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
 	mux.HandleFunc("/api/settings", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ServerHost  string `json:"serverHost"`
-			Username    string `json:"username"`
-			NewPassword string `json:"newPassword"`
-			Language    string `json:"language"`
+			ServerHost   string `json:"serverHost"`
+			Username     string `json:"username"`
+			NewPassword  string `json:"newPassword"`
+			Language     string `json:"language"`
+			BlockAds     *bool  `json:"blockAds"`
+			BlockTorrent *bool  `json:"blockTorrent"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		needRestart := false
 		_ = store.Update(func(db *PanelDatabase) error {
 			if body.ServerHost != "" {
 				db.Settings.ServerHost = strings.TrimSpace(body.ServerHost)
@@ -446,8 +529,19 @@ func main() {
 			if body.Language != "" {
 				db.Settings.Language = body.Language
 			}
+			if body.BlockAds != nil {
+				db.Settings.BlockAds = *body.BlockAds
+				needRestart = true
+			}
+			if body.BlockTorrent != nil {
+				db.Settings.BlockTorrent = *body.BlockTorrent
+				needRestart = true
+			}
 			return nil
 		})
+		if needRestart {
+			_ = mgr.StartOrRestart()
+		}
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 
